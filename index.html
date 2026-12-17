@@ -413,6 +413,7 @@
           <div class="flex flex-wrap gap-2">
             <button id="upOpenBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 text-white font-semibold text-sm"><i data-lucide="upload" class="w-4 h-4"></i>Subir música</button>
             <button id="adminRefreshBtn" type="button" class="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-abyss-800 border border-blue-500/30 text-white text-sm"><i data-lucide="refresh-cw" class="w-4 h-4 text-orange-400"></i>Actualizar</button>
+            <button id="adminLightenBtn" type="button" class="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-abyss-800 border border-orange-500/40 text-white text-sm"><i data-lucide="feather" class="w-4 h-4 text-orange-400"></i>Aligerar canciones pesadas</button>
           </div>
 
           <!-- Subir música -->
@@ -500,6 +501,31 @@
 
       // DOM Elements
       const audio = document.getElementById('audioPlayer');
+      // Sonido en silencio total que mantiene viva la app mientras suena tu música
+      // (así el celular no la duerme al cambiar de canción con la pantalla apagada)
+      const keepAlive = new Audio();
+      (function () {
+        const sr = 8000, n = sr * 2, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+        const w = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+        w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+        v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+        v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+        w(36, 'data'); v.setUint32(40, n * 2, true);
+        keepAlive.src = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+        keepAlive.loop = true;
+        keepAlive.setAttribute('playsinline', '');
+      })();
+      let transitioning = false;
+      function keepAliveOn() { keepAlive.play().catch(() => {}); }
+      function keepAliveOff() { if (!transitioning) keepAlive.pause(); }
+      // El primer toque del usuario habilita el sonido de fondo (necesario en iPhone)
+      const unlockKeepAlive = () => {
+        keepAlive.play().then(() => { if (audio.paused) keepAlive.pause(); }).catch(() => {});
+        document.removeEventListener('click', unlockKeepAlive, true);
+        document.removeEventListener('touchend', unlockKeepAlive, true);
+      };
+      document.addEventListener('click', unlockKeepAlive, true);
+      document.addEventListener('touchend', unlockKeepAlive, true);
       const folderUnlockModal = document.getElementById('folderUnlockModal');
       const closeUnlockModalBtn = document.getElementById('closeUnlockModalBtn');
       const unlockFolderNameLabel = document.getElementById('unlockFolderNameLabel');
@@ -1029,18 +1055,41 @@
           if (cached) g.nombre = cached.nombre;
           setDriveTracks([], 'Mi carpeta');
           const pase = loadPases()[LINK_ID];
-          try {
-            if (pase) await openGroup(g, { token: pase });
-            else g.nombre = (await api('info', { id: LINK_ID })).nombre;
-          } catch (err) {
-            if (err.server && err.clave) {
-              dropPase(LINK_ID);                       // cambiaron la clave: se pide otra vez
+          if (pase) {
+            // Ya puso la clave en este aparato: se abre directo. Si Google tarda, se reintenta solo.
+            let ok = false, lastErr = null;
+            for (let intento = 0; intento < 3 && !ok; intento++) {
+              try { await openGroup(g, { token: pase }); ok = true; }
+              catch (err) {
+                lastErr = err;
+                if (err.server || err.offline) break;
+                await new Promise(r => setTimeout(r, 1500 * (intento + 1)));
+              }
+            }
+            if (!ok && lastErr && lastErr.server && lastErr.clave) {
+              dropPase(LINK_ID);                       // solo si TÚ cambiaste la clave se pide otra vez
               try { g.nombre = (await api('info', { id: LINK_ID })).nombre; } catch (e) {}
-            } else if (err.server) {
-              showToast(err.message, 'error');
-              if (!g.nombre) return true;
-            } else if (pase && cached) {
-              addGroupTracks(g, cached.canciones);     // sin internet: lo que ya conoce
+            } else if (!ok) {
+              g.token = pase;
+              if (cached) addGroupTracks(g, cached.canciones);
+              else {
+                g.unlocked = true;
+                showToast('Conectando con Google… se cargará en un momento.', 'info');
+              }
+              // sigue intentando en segundo plano hasta lograrlo (sin pedir la clave)
+              const reintentar = async () => {
+                try { await openGroup(g, { token: pase }); state.activeFolder = g.nombre; renderAll(); }
+                catch (err) {
+                  if (err.server && err.clave) { dropPase(LINK_ID); location.reload(); return; }
+                  setTimeout(reintentar, 8000);
+                }
+              };
+              setTimeout(reintentar, navigator.onLine ? 4000 : 8000);
+            }
+          } else {
+            try { g.nombre = (await api('info', { id: LINK_ID })).nombre; }
+            catch (err) {
+              if (err.server) { showToast(err.message, 'error'); if (!g.nombre) return true; }
             }
           }
           state.sourceLabel = g.nombre || 'Mi carpeta';
@@ -1492,7 +1541,8 @@
               await new Promise(res => setTimeout(res, 1500));
             }
           }
-          const blob = new Blob([fromB64(r.data)], { type: r.mime || 'audio/mpeg' });
+          const bytes = fromB64(r.data);
+          const blob = new Blob([bytes], { type: sniffAudioType(bytes) || r.mime || 'audio/mpeg' });
           await saveTrackToOfflineDB(track, blob);
           track.cachedOffline = true;
           return blob;
@@ -1500,6 +1550,19 @@
         inFlight.set(track.id, job);
         job.finally(() => inFlight.delete(track.id)).catch(() => {});
         return job;
+      }
+
+      function sniffAudioType(b) {
+        if (!b || b.length < 12) return '';
+        const s4 = String.fromCharCode(b[0], b[1], b[2], b[3]);
+        if (s4 === 'ID3' + String.fromCharCode(b[3]) || (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33)) return 'audio/mpeg';
+        if (b[0] === 0xFF && (b[1] & 0xE0) === 0xE0) return (b[1] & 0x06) === 0 ? 'audio/aac' : 'audio/mpeg';
+        if (s4 === 'RIFF') return 'audio/wav';
+        if (s4 === 'OggS') return 'audio/ogg';
+        if (s4 === 'fLaC') return 'audio/flac';
+        if (String.fromCharCode(b[4], b[5], b[6], b[7]) === 'ftyp') return 'audio/mp4';
+        if (b[0] === 0x1A && b[1] === 0x45 && b[2] === 0xDF && b[3] === 0xA3) return 'audio/webm';
+        return '';
       }
 
       // ---------- Descarga automática de la carpeta abierta (1, 2, 3…) ----------
@@ -1579,6 +1642,7 @@
         const token = ++loadToken;
         setQueueFor(track.id);
         if (!auto) autoSkips = 0;
+        if (autoplay) { transitioning = true; keepAliveOn(); }
 
         state.currentTrackId = track.id;
         progressRange.value = 0;
@@ -1597,6 +1661,7 @@
           if (autoplay) {
             ensureAudioContext();
             audio.play().then(() => {
+              transitioning = false;
               state.isPlaying = true;
               autoSkips = 0;
               renderTracklist();
@@ -1604,6 +1669,8 @@
               if (cacheAfter) cacheRemoteTrackOffline(track);
               prefetchNext();
             }).catch(err => {
+              transitioning = false;
+              if (!auto) keepAliveOff();
               state.isPlaying = false;
               updatePlayerUI();
               if (err && err.name === 'NotAllowedError') {
@@ -1625,9 +1692,12 @@
           // Si iba sonando solo (siguiente canción), no se detiene: pasa a la que sigue
           if (auto && autoSkips < queueTracks().length) {
             autoSkips++;
+            transitioning = true;
             setTimeout(() => { if (token === loadToken) playNext(true, true); }, 800);
             return;
           }
+          transitioning = false;
+          keepAliveOff();
           if (err === NOT_DOWNLOADED) {
             audioStatusLabel.textContent = 'Sin descargar';
             if (autoplay) notifyNotDownloaded();
@@ -1681,6 +1751,8 @@
         const url = nextReady.url;
         nextReady = { id: null, url: null };
         ++loadToken;
+        transitioning = true;
+        keepAliveOn();
         if (playbackBlobUrl && playbackBlobUrl !== url) { try { URL.revokeObjectURL(playbackBlobUrl); } catch (e) {} }
         playbackBlobUrl = url && url.startsWith('blob:') ? url : playbackBlobUrl;
         state.currentTrackId = track.id;
@@ -1688,6 +1760,7 @@
         audio.loop = state.repeatMode === 'one';
         updateMediaSession(track);
         audio.play().then(() => {
+          transitioning = false;
           state.isPlaying = true;
           autoSkips = 0;
           renderTracklist();
@@ -1715,8 +1788,8 @@
       if ('mediaSession' in navigator) {
         const ms = navigator.mediaSession;
         const on = (a, h) => { try { ms.setActionHandler(a, h); } catch (e) {} };
-        on('play', () => { audio.play().catch(() => {}); });
-        on('pause', () => { audio.pause(); });
+        on('play', () => { keepAliveOn(); audio.play().catch(() => {}); });
+        on('pause', () => { audio.pause(); keepAlive.pause(); });
         on('nexttrack', () => playNext(false));
         on('previoustrack', () => playPrev());
       }
@@ -1733,6 +1806,7 @@
         }
         if (audio.paused) {
           ensureAudioContext();
+          keepAliveOn();
           audio.play().then(() => {
             state.isPlaying = true;
             renderTracklist();
@@ -1740,6 +1814,7 @@
           }).catch(() => {});
         } else {
           audio.pause();
+          keepAlive.pause();
           state.isPlaying = false;
           renderTracklist();
           updatePlayerUI();
@@ -1781,6 +1856,7 @@
           audio.play().catch(() => {});
         } else if (target) loadTrack(target.id, true, auto);
         else {
+          keepAliveOff();
           state.isPlaying = false;
           renderTracklist();
           updatePlayerUI();
@@ -1916,8 +1992,17 @@
       });
 
       audio.addEventListener('ended', () => playNext(true));
-      audio.addEventListener('play', () => { if (!state.isPlaying) { state.isPlaying = true; renderTracklist(); updatePlayerUI(); } });
-      audio.addEventListener('pause', () => { if (state.isPlaying && !audio.ended) { state.isPlaying = false; renderTracklist(); updatePlayerUI(); } });
+      audio.addEventListener('play', () => {
+        keepAliveOn();
+        try { navigator.mediaSession.playbackState = 'playing'; } catch (e) {}
+        if (!state.isPlaying) { state.isPlaying = true; renderTracklist(); updatePlayerUI(); }
+      });
+      audio.addEventListener('pause', () => {
+        if (transitioning || audio.ended) return;          // cambio de canción: no es una pausa real
+        keepAliveOff();
+        try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {}
+        if (state.isPlaying) { state.isPlaying = false; renderTracklist(); updatePlayerUI(); }
+      });
       // Cada vez que suena una canción de internet, se descarga sola al dispositivo
       audio.addEventListener('playing', () => {
         const t = state.tracks.find(x => x.id === state.currentTrackId);
@@ -2284,6 +2369,95 @@
         if (top && upDest.value === '__nueva__' && !upNewFolder.value.trim()) upNewFolder.value = top;
         updateUpSummary();
       });
+      // ---------- Aligerar: convertir a MP3 liviano (128 kbps) para que bajen rápido ----------
+      const LIGHT_KBPS = 128;
+      const LIGHT_MIN_BYTES = 4 * 1024 * 1024;          // solo se convierten las de más de 4 MB
+      let lamePromise = null;
+      function loadLame() {
+        if (window.lamejs) return Promise.resolve();
+        if (!lamePromise) {
+          lamePromise = new Promise((res, rej) => {
+            const sc = document.createElement('script');
+            sc.src = 'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js';
+            sc.onload = () => (window.lamejs ? res() : rej(new Error('convertidor')));
+            sc.onerror = () => { lamePromise = null; rej(new Error('No se pudo cargar el convertidor. Revisa tu internet.')); };
+            document.head.appendChild(sc);
+          });
+        }
+        return lamePromise;
+      }
+      async function toLightMp3(bytes) {
+        await loadLame();
+        const AC = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AC();
+        let decoded;
+        try { decoded = await ctx.decodeAudioData(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); }
+        finally { try { ctx.close(); } catch (e) {} }
+        const channels = Math.min(2, decoded.numberOfChannels);
+        const sr = 44100;
+        const off = new OfflineAudioContext(channels, Math.max(1, Math.ceil(decoded.duration * sr)), sr);
+        const src = off.createBufferSource();
+        src.buffer = decoded;
+        src.connect(off.destination);
+        src.start();
+        const rendered = await off.startRendering();
+        const enc = new lamejs.Mp3Encoder(channels, sr, LIGHT_KBPS);
+        const L = rendered.getChannelData(0);
+        const R = channels > 1 ? rendered.getChannelData(1) : null;
+        const toI16 = (f, a, b) => {
+          const r = new Int16Array(b - a);
+          for (let i = a; i < b; i++) { let x = f[i]; x = x < -1 ? -1 : (x > 1 ? 1 : x); r[i - a] = x < 0 ? x * 0x8000 : x * 0x7FFF; }
+          return r;
+        };
+        const out = [];
+        const block = 1152;
+        for (let i = 0, n = 0; i < L.length; i += block, n++) {
+          const e = Math.min(i + block, L.length);
+          const chunk = R ? enc.encodeBuffer(toI16(L, i, e), toI16(R, i, e)) : enc.encodeBuffer(toI16(L, i, e));
+          if (chunk.length) out.push(new Uint8Array(chunk));
+          if (n % 300 === 0) await new Promise(r => setTimeout(r, 0));   // no congela la pantalla
+        }
+        const end = enc.flush();
+        if (end.length) out.push(new Uint8Array(end));
+        const res = new Uint8Array(out.reduce((t, a) => t + a.length, 0));
+        let p = 0;
+        out.forEach(a => { res.set(a, p); p += a.length; });
+        return res;
+      }
+      const mb = n => (n / (1024 * 1024)).toFixed(1) + ' MB';
+
+      // Canciones que ya están en tu Drive: se convierten y se reemplazan (mismo nombre)
+      const EXT_DE_MIME = { 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/flac': 'flac', 'audio/ogg': 'ogg', 'audio/webm': 'webm' };
+      document.getElementById('adminLightenBtn').addEventListener('click', () => runTask('Buscando canciones pesadas...', async () => {
+        const pesadas = admin.canciones.filter(c => c.size > LIGHT_MIN_BYTES);
+        if (!pesadas.length) { log('✔ No hay canciones pesadas: todas pesan menos de 4 MB.'); return; }
+        log(`${pesadas.length} canción(es) para aligerar. No cierres esta pantalla.`);
+        let hechas = 0, ahorro = 0, i = 0;
+        for (const c of pesadas) {
+          setProgress(i++, pesadas.length);
+          if (c.size > 35 * 1024 * 1024) { log(`Muy grande para Google (${mb(c.size)}): ${c.title} — súbela con «Subir música» y se aligera sola.`); continue; }
+          try {
+            log(`Convirtiendo: ${c.title} (${mb(c.size)})...`);
+            const r = await api('audio', { fileId: c.id, admin: admin.token });
+            const orig = fromB64(r.data);
+            const ligera = await toLightMp3(orig);
+            if (ligera.length > orig.length * 0.85) { log(`   Ya estaba liviana, se deja igual.`); continue; }
+            const ext = EXT_DE_MIME[r.mime] || 'mp3';
+            const carpeta = (c.anc && c.anc.length) ? c.folder : '';
+            await api('admin_subir', { admin: admin.token, carpeta, nombre: `${c.title}.${ext}`, mime: 'audio/mpeg', data: toB64(ligera) });
+            ahorro += orig.length - ligera.length;
+            hechas++;
+            log(`   ✔ ${mb(orig.length)} → ${mb(ligera.length)}`);
+          } catch (err) {
+            log(`   No se pudo: ${err.message || err}`);
+          }
+        }
+        setProgress(pesadas.length, pesadas.length);
+        await loadEstado(true);
+        log(`\n✔ ${hechas} canción(es) aligeradas. Ahorro: ${mb(ahorro)}.`);
+        showToast('Canciones aligeradas.', 'success');
+      }));
+
       upGoBtn.addEventListener('click', async () => {
         if (!admin.pending.length) { showToast('Primero elige canciones o una carpeta.', 'error'); return; }
         let dest = upDest.value === '__nueva__' ? upNewFolder.value : upDest.value;
@@ -2295,11 +2469,26 @@
           let subidas = 0;
           for (const it of items) {
             const carpeta = [dest, it.sub].filter(Boolean).join('/');
-            if (it.file.size > MAX_FILE) { log(`Saltada (pesa más de 30 MB): ${it.file.name}`); setProgress(++i, items.length); continue; }
-            const data = toB64(new Uint8Array(await it.file.arrayBuffer()));
-            await api('admin_subir', { admin: admin.token, carpeta, nombre: it.file.name, mime: it.file.type || '', data });
+            let bytes = new Uint8Array(await it.file.arrayBuffer());
+            let nombre = it.file.name;
+            let mime = it.file.type || '';
+            // Se aligera sola antes de subir si es pesada
+            if (bytes.length > LIGHT_MIN_BYTES) {
+              try {
+                log(`Aligerando: ${nombre} (${mb(bytes.length)})...`);
+                const ligera = await toLightMp3(bytes);
+                if (ligera.length < bytes.length * 0.85) {
+                  log(`   ✔ ${mb(bytes.length)} → ${mb(ligera.length)}`);
+                  bytes = ligera;
+                  nombre = nombre.replace(/\.[^.]+$/, '') + '.mp3';
+                  mime = 'audio/mpeg';
+                }
+              } catch (err) { log(`   Se sube sin aligerar (${err.message || err}).`); }
+            }
+            if (bytes.length > MAX_FILE) { log(`Saltada (pesa más de 30 MB): ${nombre}`); setProgress(++i, items.length); continue; }
+            await api('admin_subir', { admin: admin.token, carpeta, nombre, mime, data: toB64(bytes) });
             subidas++;
-            log(`Subida: ${carpeta}/${it.file.name}`);
+            log(`Subida: ${carpeta}/${nombre}`);
             setProgress(++i, items.length);
           }
           admin.pending = [];
