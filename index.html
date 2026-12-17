@@ -1564,6 +1564,7 @@
         if (state.queue && state.queue.includes(trackId)) return;
         const list = getFilteredTracks().map(t => t.id);
         state.queue = list.includes(trackId) ? list : [trackId];
+        clearNextReady();
       }
       function queueTracks() {
         const ids = state.queue || [];
@@ -1636,13 +1637,67 @@
         });
       }
 
-      // Tiene lista la siguiente canción antes de que termine la actual
-      function prefetchNext() {
+      // ---------- Siguiente canción YA LISTA en memoria ----------
+      // Con la pantalla apagada el celular "duerme" la app en el silencio entre canciones.
+      // Por eso la siguiente se prepara antes y se cambia en el mismo instante en que termina la actual.
+      let nextReady = { id: null, url: null };
+      function clearNextReady() {
+        if (nextReady.url && nextReady.url.startsWith('blob:')) { try { URL.revokeObjectURL(nextReady.url); } catch (e) {} }
+        nextReady = { id: null, url: null };
+      }
+      function pickNextTrack() {
         const list = queueTracks();
-        if (list.length < 2) return;
+        if (!list.length) return null;
+        if (state.shuffle) {
+          if (nextReady.id && list.some(t => t.id === nextReady.id) && nextReady.id !== state.currentTrackId) return list.find(t => t.id === nextReady.id);
+          const pool = list.length > 1 ? list.filter(t => t.id !== state.currentTrackId) : list;
+          return pool[Math.floor(Math.random() * pool.length)];
+        }
         const idx = list.findIndex(t => t.id === state.currentTrackId);
-        const next = list[(idx + 1) % list.length];
-        if (next && next.fileId && !next.cachedOffline && navigator.onLine) downloadDriveTrack(next).catch(() => {});
+        if (idx === -1) return list[0];
+        if (idx + 1 < list.length) return list[idx + 1];
+        return state.repeatMode !== 'off' ? list[0] : null;
+      }
+      async function prepareNext() {
+        const target = pickNextTrack();
+        if (!target || target.id === state.currentTrackId) return;
+        if (nextReady.id === target.id) return;
+        let url = null;
+        if (!target.remoteUrl) url = target.url;
+        else {
+          let blob = null;
+          const rec = await getOfflineRecord(target.id);
+          if (rec && rec.blob && !rec.enc) blob = rec.blob;
+          else if (navigator.onLine && target.fileId) { try { blob = await downloadDriveTrack(target); } catch (e) {} }
+          if (blob) url = URL.createObjectURL(blob);
+        }
+        if (!url) return;
+        clearNextReady();
+        nextReady = { id: target.id, url };
+      }
+      function prefetchNext() { prepareNext().catch(() => {}); }
+      // Cambio inmediato, sin silencio (se hace dentro del mismo evento "terminó")
+      function switchNow(track) {
+        const url = nextReady.url;
+        nextReady = { id: null, url: null };
+        ++loadToken;
+        if (playbackBlobUrl && playbackBlobUrl !== url) { try { URL.revokeObjectURL(playbackBlobUrl); } catch (e) {} }
+        playbackBlobUrl = url && url.startsWith('blob:') ? url : playbackBlobUrl;
+        state.currentTrackId = track.id;
+        audio.src = url;
+        audio.loop = state.repeatMode === 'one';
+        updateMediaSession(track);
+        audio.play().then(() => {
+          state.isPlaying = true;
+          autoSkips = 0;
+          renderTracklist();
+          updatePlayerUI();
+          prefetchNext();
+        }).catch(() => { loadTrack(track.id, true, true); });
+        progressRange.value = 0;
+        currentTimeLabel.textContent = '0:00';
+        renderTracklist();
+        updatePlayerUI();
       }
 
       // Controles en la pantalla bloqueada y audífonos (ayuda a que el celular no la detenga)
@@ -1697,6 +1752,11 @@
           audio.currentTime = 0;
           audio.play().catch(() => {});
           return;
+        }
+        // Siguiente ya preparada: cambio en el mismo instante
+        if (fromEnded) {
+          const t = pickNextTrack();
+          if (t && nextReady.id === t.id) { switchNow(t); return; }
         }
         let list = queueTracks();
         if (!navigator.onLine) {
@@ -1805,6 +1865,8 @@
 
       shuffleBtn.addEventListener('click', () => {
         state.shuffle = !state.shuffle;
+        clearNextReady();
+        prefetchNext();
         updatePlayerUI();
       });
 
@@ -1812,6 +1874,8 @@
         const order = ['off', 'all', 'one'];
         state.repeatMode = order[(order.indexOf(state.repeatMode) + 1) % order.length];
         audio.loop = state.repeatMode === 'one';   // "repetir una" lo hace el propio reproductor: no se corta
+        clearNextReady();
+        prefetchNext();
         updatePlayerUI();
       });
 
@@ -1820,6 +1884,7 @@
         if (list.length > 0) {
           state.shuffle = false;
           state.queue = list.map(t => t.id);
+          clearNextReady();
           loadTrack(list[0].id, true);
         }
       });
@@ -1829,6 +1894,7 @@
         if (list.length > 0) {
           state.shuffle = true;
           state.queue = list.map(t => t.id);
+          clearNextReady();
           loadTrack(list[Math.floor(Math.random() * list.length)].id, true);
         }
       });
