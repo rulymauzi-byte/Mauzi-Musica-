@@ -163,7 +163,7 @@
       <img src="./logo.png" alt="Logo Mauzi" class="h-8 sm:h-9 w-auto shrink-0 object-contain" />
       <div class="min-w-0">
         <div class="flex items-center gap-2">
-          <h1 class="font-bold text-base sm:text-lg tracking-tight text-white truncate">CORO MAUZI</h1>
+          <h1 class="font-bold text-base sm:text-lg tracking-tight text-white truncate">CORO <span data-tap-admin>MAUZI</span></h1>
           <span id="sourceBadge" class="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-500/15 text-blue-300 border border-blue-500/30 truncate max-w-[170px]">
             Demo integrada
           </span>
@@ -202,7 +202,7 @@
         <input id="filesInput" type="file" multiple accept="audio/*" class="hidden" />
       </label>
 
-      <button id="openAdminBtn" type="button" class="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl bg-abyss-800 hover:bg-abyss-700 border border-blue-500/25 text-slate-100 text-xs sm:text-sm font-medium transition" title="Panel de administrador">
+      <button id="openAdminBtn" type="button" class="hidden inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl bg-abyss-800 hover:bg-abyss-700 border border-blue-500/25 text-slate-100 text-xs sm:text-sm font-medium transition" title="Panel de administrador">
         <i data-lucide="shield" class="w-4 h-4 text-orange-400"></i>
         <span class="hidden sm:inline">Admin</span>
       </button>
@@ -250,6 +250,12 @@
           <i data-lucide="trash-2" class="w-3 h-3"></i> Limpiar caché offline
         </button>
       </div>
+      <!-- Acerca de -->
+      <div class="px-4 pb-4 text-center text-[11px] leading-relaxed text-slate-500">
+        <p class="font-semibold text-slate-400">Acerca de CORO MAUZI</p>
+        <p>Desarrollado por Raúl Martín</p>
+        <p>© 2026 <span data-tap-admin>Mauzi</span>. Todos los derechos reservados.</p>
+      </div>
     </aside>
 
     <!-- Main Tracklist Panel -->
@@ -267,6 +273,7 @@
             <div class="min-w-0">
               <p class="hidden sm:block text-xs font-medium uppercase tracking-wider text-orange-400 mb-0.5">Ruta activa</p>
               <h2 id="activeFolderTitle" class="text-lg sm:text-2xl font-bold text-white truncate">Mis carpetas</h2>
+              <p id="downloadStatus" class="hidden text-[11px] font-medium text-orange-300 animate-pulse"></p>
               <p id="activeFolderMeta" class="text-xs sm:text-sm text-blue-200/70 mt-0.5">0 canciones</p>
             </div>
           </div>
@@ -683,6 +690,8 @@
         savePase(group.id, r.token);
         cacheSet(`carpeta_${group.id}`, { nombre: r.nombre, canciones: r.canciones });
         addGroupTracks(group, r.canciones);
+        // Enlace de grupo: descarga sola toda su carpeta
+        setTimeout(() => autoDownloadFolder(group.nombre), 1200);
       }
 
       function openFolderUnlockModal(folderPath) {
@@ -1223,6 +1232,7 @@
         ensureGuard();
         const main = document.querySelector('main');
         if (main) main.scrollTop = 0;
+        autoDownloadFolder(folder);
       }
       function goUp() {
         const p = parentOf(state.activeFolder) || rootFolder();
@@ -1375,7 +1385,9 @@
           .replace(/'/g, '&#39;');
       }
 
+      const IS_TOUCH = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
       function ensureAudioContext() {
+        if (IS_TOUCH) return;   // en celulares el visualizador no toca el audio, así no se apaga en segundo plano
         if (state.audioCtx) {
           if (state.audioCtx.state === 'suspended') state.audioCtx.resume().catch(() => {});
           return;
@@ -1460,30 +1472,112 @@
           return { url: usePlaybackBlob(rec.blob) };
         }
         if (!navigator.onLine) throw NOT_DOWNLOADED;
-        const g = track.groupId ? state.lockedGroups.find(x => x.id === track.groupId) : null;
-        let r;
-        try {
-          r = await api('audio', { fileId: track.fileId, token: g ? g.token : undefined, admin: adminSessionToken() });
-        } catch (err) {
-          if (err.offline) throw NOT_DOWNLOADED;
-          throw err;
-        }
-        const blob = new Blob([fromB64(r.data)], { type: r.mime || 'audio/mpeg' });
-        // Descarga automática: queda guardada en este aparato
-        await saveTrackToOfflineDB(track, blob);
-        renderTracklist();
-        if (window.lucide) lucide.createIcons();
+        const blob = await downloadDriveTrack(track);
         return { url: usePlaybackBlob(blob) };
       }
+
+      // Trae una canción de Google Drive y la guarda en el aparato (reintenta una vez si Google falla)
+      const inFlight = new Map();
+      function downloadDriveTrack(track) {
+        if (inFlight.has(track.id)) return inFlight.get(track.id);
+        const job = (async () => {
+          const g = track.groupId ? state.lockedGroups.find(x => x.id === track.groupId) : null;
+          let r = null;
+          for (let intento = 0; intento < 2 && !r; intento++) {
+            try {
+              r = await api('audio', { fileId: track.fileId, token: g ? g.token : undefined, admin: adminSessionToken() });
+            } catch (err) {
+              if (err.offline) throw NOT_DOWNLOADED;
+              if (err.server || intento === 1) throw err;
+              await new Promise(res => setTimeout(res, 1500));
+            }
+          }
+          const blob = new Blob([fromB64(r.data)], { type: r.mime || 'audio/mpeg' });
+          await saveTrackToOfflineDB(track, blob);
+          track.cachedOffline = true;
+          return blob;
+        })();
+        inFlight.set(track.id, job);
+        job.finally(() => inFlight.delete(track.id)).catch(() => {});
+        return job;
+      }
+
+      // ---------- Descarga automática de la carpeta abierta (1, 2, 3…) ----------
+      const autoQueue = [];
+      let autoRunning = false;
+      let autoDone = 0, autoTotal = 0;
+      const downloadStatusEl = () => document.getElementById('downloadStatus');
+      function showDownloadStatus() {
+        const el = downloadStatusEl();
+        if (!el) return;
+        if (autoRunning && autoTotal) {
+          el.textContent = `Descargando canciones ${Math.min(autoDone + 1, autoTotal)} de ${autoTotal}…`;
+          el.classList.remove('hidden');
+        } else {
+          el.classList.add('hidden');
+        }
+      }
+      function autoDownloadFolder(path) {
+        if (!scriptUrl() || !navigator.onLine || !path || path === 'ALL' || path === 'FAVORITES') return;
+        const inside = t => t.remoteUrl && t.fileId && !t.cachedOffline && (t.folder === path || t.folder.startsWith(path + '/'));
+        const nuevos = state.tracks.filter(inside).filter(t => !autoQueue.includes(t));
+        if (!nuevos.length) return;
+        autoQueue.push(...nuevos);
+        autoTotal += nuevos.length;
+        if (!autoRunning) runAutoDownload();
+      }
+      async function runAutoDownload() {
+        autoRunning = true;
+        showDownloadStatus();
+        while (autoQueue.length) {
+          if (!navigator.onLine) break;
+          const t = autoQueue.shift();
+          if (!t.cachedOffline) {
+            const rec = await getOfflineRecord(t.id);
+            if (rec && rec.blob && !rec.enc) t.cachedOffline = true;
+            else {
+              try { await downloadDriveTrack(t); } catch (e) {}
+            }
+          }
+          autoDone++;
+          showDownloadStatus();
+          renderTracklist();
+          updateOfflineCounter();
+          if (window.lucide) lucide.createIcons();
+        }
+        autoRunning = false;
+        autoQueue.length = 0;
+        autoDone = 0; autoTotal = 0;
+        showDownloadStatus();
+      }
+      window.addEventListener('online', () => {
+        const f = state.activeFolder;
+        if (f && f !== 'ALL') autoDownloadFolder(f);
+      });
 
       function notifyNotDownloaded() {
         showToast('Esta canción aún no está descargada. Conéctate a internet una vez para escucharla y quedará guardada para oírla sin internet.', 'error');
       }
 
-      function loadTrack(trackId, autoplay = true) {
+      // La lista que suena se guarda al empezar: no cambia aunque navegues a otra carpeta
+      function setQueueFor(trackId) {
+        if (state.queue && state.queue.includes(trackId)) return;
+        const list = getFilteredTracks().map(t => t.id);
+        state.queue = list.includes(trackId) ? list : [trackId];
+      }
+      function queueTracks() {
+        const ids = state.queue || [];
+        const list = ids.map(id => state.tracks.find(t => t.id === id)).filter(Boolean);
+        return list.length ? list : getFilteredTracks();
+      }
+      let autoSkips = 0;
+
+      function loadTrack(trackId, autoplay = true, auto = false) {
         const track = state.tracks.find(t => t.id === trackId);
         if (!track) return;
         const token = ++loadToken;
+        setQueueFor(track.id);
+        if (!auto) autoSkips = 0;
 
         state.currentTrackId = track.id;
         progressRange.value = 0;
@@ -1496,14 +1590,18 @@
         resolvePlayable(track).then(({ url, cacheAfter }) => {
           if (token !== loadToken) return;
           audio.src = url;
+          audio.loop = state.repeatMode === 'one';
           audio.load();
+          updateMediaSession(track);
           if (autoplay) {
             ensureAudioContext();
             audio.play().then(() => {
               state.isPlaying = true;
+              autoSkips = 0;
               renderTracklist();
               updatePlayerUI();
               if (cacheAfter) cacheRemoteTrackOffline(track);
+              prefetchNext();
             }).catch(err => {
               state.isPlaying = false;
               updatePlayerUI();
@@ -1523,6 +1621,12 @@
           if (token !== loadToken) return;
           state.isPlaying = false;
           updatePlayerUI();
+          // Si iba sonando solo (siguiente canción), no se detiene: pasa a la que sigue
+          if (auto && autoSkips < queueTracks().length) {
+            autoSkips++;
+            setTimeout(() => { if (token === loadToken) playNext(true, true); }, 800);
+            return;
+          }
           if (err === NOT_DOWNLOADED) {
             audioStatusLabel.textContent = 'Sin descargar';
             if (autoplay) notifyNotDownloaded();
@@ -1530,6 +1634,36 @@
             showToast('No se pudo abrir esta canción.', 'error');
           }
         });
+      }
+
+      // Tiene lista la siguiente canción antes de que termine la actual
+      function prefetchNext() {
+        const list = queueTracks();
+        if (list.length < 2) return;
+        const idx = list.findIndex(t => t.id === state.currentTrackId);
+        const next = list[(idx + 1) % list.length];
+        if (next && next.fileId && !next.cachedOffline && navigator.onLine) downloadDriveTrack(next).catch(() => {});
+      }
+
+      // Controles en la pantalla bloqueada y audífonos (ayuda a que el celular no la detenga)
+      function updateMediaSession(track) {
+        if (!('mediaSession' in navigator)) return;
+        try {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: track.title,
+            artist: 'CORO MAUZI',
+            album: track.folder || '',
+            artwork: [{ src: './icono-512.png', sizes: '512x512', type: 'image/png' }]
+          });
+        } catch (e) {}
+      }
+      if ('mediaSession' in navigator) {
+        const ms = navigator.mediaSession;
+        const on = (a, h) => { try { ms.setActionHandler(a, h); } catch (e) {} };
+        on('play', () => { audio.play().catch(() => {}); });
+        on('pause', () => { audio.pause(); });
+        on('nexttrack', () => playNext(false));
+        on('previoustrack', () => playPrev());
       }
 
       function togglePlayPause() {
@@ -1557,13 +1691,14 @@
         }
       }
 
-      function playNext(fromEnded = false) {
-        if (fromEnded && state.repeatMode === 'one') {
+      function playNext(fromEnded = false, auto = fromEnded) {
+        // "Repetir una" (respaldo por si el navegador no usa la repetición propia)
+        if (fromEnded && state.repeatMode === 'one' && audio.currentSrc && autoSkips === 0) {
           audio.currentTime = 0;
           audio.play().catch(() => {});
           return;
         }
-        let list = getFilteredTracks();
+        let list = queueTracks();
         if (!navigator.onLine) {
           const playable = list.filter(t => !t.remoteUrl || t.cachedOffline || t.id === state.currentTrackId);
           if (playable.length > 0) list = playable;
@@ -1572,14 +1707,19 @@
 
         if (state.shuffle) {
           const pool = list.length > 1 ? list.filter(t => t.id !== state.currentTrackId) : list;
-          loadTrack(pool[Math.floor(Math.random() * pool.length)].id, true);
+          loadTrack(pool[Math.floor(Math.random() * pool.length)].id, true, auto);
           return;
         }
 
         const idx = list.findIndex(t => t.id === state.currentTrackId);
-        if (idx === -1) loadTrack(list[0].id, true);
-        else if (idx + 1 < list.length) loadTrack(list[idx + 1].id, true);
-        else if (state.repeatMode === 'all' || !fromEnded) loadTrack(list[0].id, true);
+        const target = idx === -1 ? list[0]
+          : (idx + 1 < list.length ? list[idx + 1]
+          : ((state.repeatMode !== 'off' || !fromEnded) ? list[0] : null));
+        // Una sola canción con "repetir lista": vuelve a empezar sin recargar
+        if (target && target.id === state.currentTrackId && audio.currentSrc && autoSkips === 0) {
+          audio.currentTime = 0;
+          audio.play().catch(() => {});
+        } else if (target) loadTrack(target.id, true, auto);
         else {
           state.isPlaying = false;
           renderTracklist();
@@ -1671,6 +1811,7 @@
       repeatBtn.addEventListener('click', () => {
         const order = ['off', 'all', 'one'];
         state.repeatMode = order[(order.indexOf(state.repeatMode) + 1) % order.length];
+        audio.loop = state.repeatMode === 'one';   // "repetir una" lo hace el propio reproductor: no se corta
         updatePlayerUI();
       });
 
@@ -1678,6 +1819,7 @@
         const list = getFilteredTracks();
         if (list.length > 0) {
           state.shuffle = false;
+          state.queue = list.map(t => t.id);
           loadTrack(list[0].id, true);
         }
       });
@@ -1686,6 +1828,7 @@
         const list = getFilteredTracks();
         if (list.length > 0) {
           state.shuffle = true;
+          state.queue = list.map(t => t.id);
           loadTrack(list[Math.floor(Math.random() * list.length)].id, true);
         }
       });
@@ -2100,6 +2243,17 @@
           await loadEstado(true);
           log(`✔ ${subidas} canción(es) en tu Google Drive.`);
           showToast('Música subida.', 'success');
+        });
+      });
+
+      // Admin oculto: 3 toques seguidos sobre "Mauzi" (1 o 2 toques no hacen nada)
+      document.querySelectorAll('[data-tap-admin]').forEach(el => {
+        let taps = 0, timer = null;
+        el.addEventListener('click', () => {
+          taps++;
+          clearTimeout(timer);
+          if (taps >= 3) { taps = 0; openAdmin(); return; }
+          timer = setTimeout(() => { taps = 0; }, 700);
         });
       });
 

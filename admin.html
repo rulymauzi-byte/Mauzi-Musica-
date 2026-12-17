@@ -1,0 +1,2346 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <link rel="manifest" href="./manifest-admin.webmanifest" />
+  <meta name="theme-color" content="#090e1a" />
+  <link rel="icon" href="./icono-192.png" />
+  <meta name="application-name" content="CORO MAUZI ADMIN" />
+  <link rel="apple-touch-icon" href="./icono-192.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="CORO MAUZI ADMIN" />
+  <title>CORO MAUZI ADMIN</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            abyss: {
+              950: '#04060b',
+              900: '#090e1a',
+              850: '#0f172a',
+              800: '#16213a',
+              700: '#1e2d4f'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: #04060b;
+      color: #f1f5f9;
+      overflow-x: hidden;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #1e2d4f; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #2b4070; }
+
+    input[type="range"].player-range {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"].player-range::-webkit-slider-runnable-track {
+      height: 4px;
+      border-radius: 9999px;
+      background: rgba(59, 130, 246, 0.25);
+    }
+    input[type="range"].player-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 12px;
+      height: 12px;
+      border-radius: 9999px;
+      background: #f97316;
+      margin-top: -4px;
+      box-shadow: 0 0 8px rgba(249, 115, 22, 0.6);
+      transition: transform 0.15s ease;
+    }
+    input[type="range"].player-range:hover::-webkit-slider-thumb {
+      transform: scale(1.25);
+    }
+
+    @keyframes eqBar1 { 0%, 100% { height: 4px; } 50% { height: 14px; } }
+    @keyframes eqBar2 { 0%, 100% { height: 12px; } 50% { height: 5px; } }
+    @keyframes eqBar3 { 0%, 100% { height: 7px; } 50% { height: 16px; } }
+    .eq-playing .bar-1 { animation: eqBar1 0.7s ease-in-out infinite; }
+    .eq-playing .bar-2 { animation: eqBar2 0.55s ease-in-out infinite; }
+    .eq-playing .bar-3 { animation: eqBar3 0.8s ease-in-out infinite; }
+  </style>
+</head>
+<body class="h-screen flex flex-col bg-abyss-950 text-slate-100 select-none" style="height:100dvh">
+
+  <!-- =====================================================================
+       CONFIGURACIÓN
+       - Las carpetas libres y bloqueadas se manejan desde el panel Admin.
+       - La música está en tu Google Drive (carpeta MAUZI MÚSICA).
+       - Las claves y enlaces se crean en Admin y las guarda tu Apps Script,
+         no este archivo. Tu contraseña de admin tampoco está aquí.
+       ===================================================================== -->
+  <script>
+    window.FOLDERBEATS_CONFIG = {
+      githubUser: 'rulymauzi-byte',  // Tu usuario de GitHub
+      githubRepo: 'Mauzi-Musica-',   // Tu repositorio
+      branch: 'main',            // Rama principal ('main' o 'master')
+      scriptUrl: 'https://script.google.com/macros/s/AKfycbzpwv5pE0FI-z3ioDZtGM8ksZTh4To-e8v_iluYOPa3lUnUbTeHnd-fMLk0vnPkhgTd/exec', // Dirección de tu Apps Script de Google Drive (termina en /exec)
+      musicRoot: 'musica',
+      siteUrl: 'https://rulymauzi-byte.github.io/Mauzi-Musica-/' // Dirección pública (para los enlaces de cada carpeta)
+    };
+  </script>
+
+  <!-- Modal to Unlock a Specific Locked Folder -->
+  <div id="folderUnlockModal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-abyss-950/90 backdrop-blur-md p-4">
+    <div class="w-full max-w-md bg-abyss-900 border border-blue-500/30 rounded-2xl p-6 shadow-2xl shadow-blue-950/60">
+      <div class="flex items-center justify-between mb-4">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-500 to-red-600 flex items-center justify-center shadow-lg shadow-orange-600/30 shrink-0">
+            <i data-lucide="lock" class="w-5 h-5 text-white"></i>
+          </div>
+          <div class="min-w-0">
+            <h2 class="text-base font-bold text-white truncate">Carpeta Protegida</h2>
+            <p id="unlockFolderNameLabel" class="text-xs text-orange-400 font-medium truncate">Carpeta</p>
+          </div>
+        </div>
+        <button id="closeUnlockModalBtn" type="button" class="p-1.5 rounded-lg hover:bg-blue-500/15 text-slate-400">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="unlockForm" class="space-y-4">
+        <div>
+          <label for="lockPasswordInput" class="block text-xs font-medium text-slate-300 mb-1.5">Contraseña de esta carpeta</label>
+          <div class="relative">
+            <input id="lockPasswordInput" type="password" autocomplete="current-password" placeholder="Escribe la clave..." class="w-full bg-abyss-850 border border-blue-500/30 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500/50" />
+            <button id="togglePwdVisibilityBtn" type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white" aria-label="Mostrar u ocultar contraseña">
+              <i id="togglePwdIcon" data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <p id="lockErrorMsg" class="hidden text-xs text-red-400 mt-1.5 font-medium">Contraseña incorrecta. Inténtalo de nuevo.</p>
+        </div>
+
+        <p class="text-[11px] text-slate-400">Solo la pides una vez: en este aparato ya no se volverá a pedir.</p>
+
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 hover:from-orange-400 hover:to-red-500 text-white font-semibold text-sm transition shadow-lg shadow-red-600/25">
+          Desbloquear carpeta
+        </button>
+      </form>
+    </div>
+  </div>
+
+
+  <!-- Drag & Drop Overlay -->
+  <div id="dropOverlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-abyss-950/90 backdrop-blur-md border-2 border-dashed border-orange-500 m-3 rounded-2xl pointer-events-none">
+    <div class="text-center p-8">
+      <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-orange-500/15 text-orange-400 flex items-center justify-center">
+        <i data-lucide="folder-plus" class="w-8 h-8"></i>
+      </div>
+      <h2 class="text-xl font-bold text-white mb-1">Suelta tus carpetas o subcarpetas de audio</h2>
+      <p class="text-sm text-blue-200/70">Se guardan automáticamente para escuchar sin conexión</p>
+    </div>
+  </div>
+
+  <!-- Top Header -->
+  <header class="shrink-0 h-14 sm:h-16 border-b border-blue-500/20 bg-abyss-900/95 backdrop-blur-md px-3 sm:px-5 flex items-center justify-between gap-3 z-30">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <button id="mobileMenuBtn" type="button" class="lg:hidden p-2 rounded-lg hover:bg-blue-500/15 text-slate-300" aria-label="Abrir carpetas">
+        <i data-lucide="folder-open" class="w-6 h-6 text-orange-400"></i>
+      </button>
+      <img src="./logo.png" alt="Logo Mauzi" class="h-8 sm:h-9 w-auto shrink-0 object-contain" />
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <h1 class="font-bold text-base sm:text-lg tracking-tight text-white truncate">CORO <span data-tap-admin>MAUZI</span> ADMIN</h1>
+          <span id="sourceBadge" class="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-500/15 text-blue-300 border border-blue-500/30 truncate max-w-[170px]">
+            Demo integrada
+          </span>
+          <span id="offlineBadge" class="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-orange-500/15 text-orange-300 border border-orange-500/30">
+            <i data-lucide="hard-drive" class="w-3 h-3"></i>
+            <span id="offlineCountText">Offline: 0</span>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Search -->
+    <div class="flex-1 max-w-md hidden md:block">
+      <div class="relative">
+        <i data-lucide="search" class="w-4 h-4 text-blue-300/60 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input id="searchInput" type="search" placeholder="Buscar canción o subcarpeta..." class="w-full bg-abyss-850 border border-blue-500/25 rounded-xl pl-9 pr-3 py-1.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-orange-500/70 focus:ring-1 focus:ring-orange-500/40 transition" />
+      </div>
+    </div>
+
+    <!-- Actions -->
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <button id="installBtn" type="button" class="hidden inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 hover:from-orange-400 hover:to-red-500 text-white text-xs sm:text-sm font-semibold transition shadow-md shadow-red-600/20" title="Instalar en este dispositivo">
+        <i data-lucide="download" class="w-4 h-4"></i>
+        <span>Instalar</span>
+      </button>
+
+      <label class="cursor-pointer hidden sm:inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-abyss-800 hover:bg-abyss-700 border border-blue-500/25 hover:from-orange-400 hover:to-red-500 text-white text-xs sm:text-sm font-semibold transition shadow-md shadow-red-600/20" title="Cargar una carpeta con subcarpetas desde tu dispositivo">
+        <i data-lucide="folder-open" class="w-4 h-4 text-orange-400"></i>
+        <span class="hidden lg:inline">Subir carpeta</span>
+        <input id="folderInput" type="file" webkitdirectory directory multiple class="hidden" />
+      </label>
+
+      <label class="cursor-pointer hidden sm:inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-abyss-800 hover:bg-abyss-700 border border-blue-500/25 text-xs sm:text-sm font-medium text-slate-100 transition" title="Agregar archivos sueltos">
+        <i data-lucide="music" class="w-4 h-4 text-orange-400"></i>
+        <span class="hidden xl:inline">Archivos</span>
+        <input id="filesInput" type="file" multiple accept="audio/*" class="hidden" />
+      </label>
+
+      <button id="openAdminBtn" type="button" class="hidden inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl bg-abyss-800 hover:bg-abyss-700 border border-blue-500/25 text-slate-100 text-xs sm:text-sm font-medium transition" title="Panel de administrador">
+        <i data-lucide="shield" class="w-4 h-4 text-orange-400"></i>
+        <span class="hidden sm:inline">Admin</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex min-h-0 relative">
+
+    <!-- Sidebar Backdrop (Mobile) -->
+    <div id="sidebarBackdrop" class="fixed inset-0 bg-black/70 z-30 hidden lg:hidden"></div>
+
+    <!-- Left Sidebar: Nested Subfolders -->
+    <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-72 bg-abyss-900 border-r border-blue-500/20 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200">
+      <div class="p-4 border-b border-blue-500/20 flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-blue-300 flex items-center gap-1.5">
+          <i data-lucide="folder-tree" class="w-3.5 h-3.5 text-orange-400"></i>
+          Carpetas y Subcarpetas
+        </span>
+        <button id="closeSidebarBtn" type="button" class="lg:hidden p-1 rounded-lg hover:bg-blue-500/15 text-slate-400" aria-label="Cerrar menú">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Mobile Search -->
+      <div class="p-3 md:hidden border-b border-blue-500/20">
+        <div class="relative">
+          <i data-lucide="search" class="w-4 h-4 text-blue-300/60 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input id="mobileSearchInput" type="search" placeholder="Buscar canción..." class="w-full bg-abyss-850 border border-blue-500/25 rounded-xl pl-9 pr-3 py-1.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-orange-500" />
+        </div>
+      </div>
+
+      <nav id="folderList" class="flex-1 overflow-y-auto p-2.5 space-y-1">
+        <!-- Rendered by JS -->
+      </nav>
+
+      <!-- Visualizer Card -->
+      <div class="p-3 border-t border-blue-500/20 bg-abyss-950/60">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-[11px] font-medium text-blue-300/80">Espectro en vivo</span>
+          <span id="audioStatusLabel" class="text-[11px] text-orange-400 font-medium">Listo</span>
+        </div>
+        <canvas id="visualizerCanvas" width="240" height="52" class="w-full h-[52px] rounded-lg bg-abyss-900 border border-blue-500/15"></canvas>
+        <button id="clearOfflineBtn" type="button" class="mt-2 w-full inline-flex items-center justify-center gap-1.5 text-[11px] text-slate-400 hover:text-red-300 transition">
+          <i data-lucide="trash-2" class="w-3 h-3"></i> Limpiar caché offline
+        </button>
+      </div>
+      <!-- Acerca de -->
+      <div class="px-4 pb-4 text-center text-[11px] leading-relaxed text-slate-500">
+        <p class="font-semibold text-slate-400">Acerca de CORO MAUZI</p>
+        <p>Desarrollado por Raúl Martín</p>
+        <p>© 2026 <span data-tap-admin>Mauzi</span>. Todos los derechos reservados.</p>
+      </div>
+    </aside>
+
+    <!-- Main Tracklist Panel -->
+    <main class="flex-1 flex flex-col min-w-0 bg-gradient-to-b from-abyss-900/70 via-abyss-950 to-abyss-950 overflow-y-auto">
+      <!-- Folder Hero Banner -->
+      <div class="p-3 sm:p-6 border-b border-blue-500/15 bg-gradient-to-r from-blue-950/60 via-abyss-900/80 to-orange-950/30">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4">
+          <div class="flex items-center gap-3 sm:gap-4 min-w-0">
+            <button id="folderBackBtn" type="button" class="hidden shrink-0 p-2 rounded-xl bg-abyss-800 hover:bg-abyss-700 border border-blue-500/30 text-white" aria-label="Atrás">
+              <i data-lucide="arrow-left" class="w-5 h-5"></i>
+            </button>
+            <div class="w-12 h-12 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br from-orange-500/25 to-red-600/25 border border-orange-500/35 flex items-center justify-center shrink-0 shadow-xl">
+              <i data-lucide="folder-open" class="w-6 h-6 sm:w-10 sm:h-10 text-orange-400"></i>
+            </div>
+            <div class="min-w-0">
+              <p class="hidden sm:block text-xs font-medium uppercase tracking-wider text-orange-400 mb-0.5">Ruta activa</p>
+              <h2 id="activeFolderTitle" class="text-lg sm:text-2xl font-bold text-white truncate">Mis carpetas</h2>
+              <p id="downloadStatus" class="hidden text-[11px] font-medium text-orange-300 animate-pulse"></p>
+              <p id="activeFolderMeta" class="text-xs sm:text-sm text-blue-200/70 mt-0.5">0 canciones</p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button id="playAllBtn" type="button" class="inline-flex items-center gap-2 px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-full bg-gradient-to-r from-orange-500 to-red-600 hover:from-orange-400 hover:to-red-500 text-white font-semibold text-sm transition shadow-lg shadow-red-600/25">
+              <i data-lucide="play" class="w-4 h-4 fill-current"></i>
+              <span>Reproducir todo</span>
+            </button>
+            <button id="shuffleAllBtn" type="button" class="inline-flex items-center gap-2 px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full bg-abyss-800 hover:bg-abyss-700 border border-blue-500/30 text-slate-100 font-medium text-sm transition">
+              <i data-lucide="shuffle" class="w-4 h-4 text-orange-400"></i>
+              <span>Aleatorio</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Track List -->
+      <div class="flex-1 p-3 sm:p-5">
+        <div class="hidden sm:grid grid-cols-[40px_1fr_180px_80px_44px] gap-3 px-3 pb-2 text-xs font-medium uppercase tracking-wider text-blue-300/60 border-b border-blue-500/15">
+          <span class="text-center">#</span>
+          <span>Canción</span>
+          <span>Subcarpeta</span>
+          <span class="text-right">Duración</span>
+          <span></span>
+        </div>
+
+        <div id="trackList" class="divide-y divide-blue-500/10 mt-1">
+          <!-- Rendered by JS -->
+        </div>
+
+        <div id="emptyState" class="hidden py-16 text-center max-w-md mx-auto">
+          <div class="w-14 h-14 mx-auto mb-3 rounded-2xl bg-abyss-850 border border-blue-500/20 flex items-center justify-center text-orange-400">
+            <i data-lucide="music-2" class="w-7 h-7"></i>
+          </div>
+          <h3 class="text-base font-semibold text-white mb-1">No hay canciones aquí</h3>
+          <p class="text-sm text-slate-400 mb-4">Prueba otro término de búsqueda o sube una carpeta con tus archivos de audio.</p>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Bottom Persistent Player Bar -->
+  <footer class="shrink-0 border-t border-blue-500/25 bg-abyss-900/95 backdrop-blur-lg px-3 sm:px-5 pt-2 sm:pt-2.5 z-30" style="padding-bottom:max(0.5rem, env(safe-area-inset-bottom))">
+    <div class="max-w-7xl mx-auto flex flex-col md:flex-row items-center gap-2.5 md:gap-4">
+
+      <!-- Track Info -->
+      <div class="w-full md:w-1/3 flex items-center gap-3 min-w-0">
+        <div id="nowPlayingArt" class="w-11 h-11 rounded-xl bg-gradient-to-br from-orange-500/30 to-red-600/25 border border-orange-500/30 flex items-center justify-center shrink-0">
+          <img src="./logo.png" alt="" class="w-8 h-auto object-contain" />
+        </div>
+        <div class="min-w-0 flex-1">
+          <p id="nowPlayingTitle" class="text-sm font-semibold text-white truncate">Selecciona una canción</p>
+          <p id="nowPlayingFolder" class="text-xs text-blue-300/75 truncate">CORO MAUZI</p>
+        </div>
+        <button id="nowPlayingFavBtn" type="button" class="p-2 rounded-lg hover:bg-blue-500/15 text-slate-400 transition shrink-0" aria-label="Marcar favorito">
+          <i data-lucide="heart" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Center Controls & Progress -->
+      <div class="w-full md:w-1/3 flex flex-col items-center gap-1.5">
+        <div class="flex items-center gap-3 sm:gap-4">
+          <button id="shuffleBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white transition" title="Aleatorio">
+            <i data-lucide="shuffle" class="w-4 h-4"></i>
+          </button>
+          <button id="prevBtn" type="button" class="p-1.5 rounded-lg text-slate-300 hover:text-white transition" title="Anterior">
+            <i data-lucide="skip-back" class="w-5 h-5 fill-current"></i>
+          </button>
+          <button id="playPauseBtn" type="button" class="w-10 h-10 rounded-full bg-gradient-to-r from-orange-500 to-red-600 hover:from-orange-400 hover:to-red-500 text-white flex items-center justify-center transition shadow-lg shadow-red-600/30" title="Reproducir / Pausar">
+            <span id="playIconWrap" class="inline-flex"><i data-lucide="play" class="w-5 h-5 fill-current ml-0.5"></i></span>
+            <span id="pauseIconWrap" class="inline-flex" style="display:none"><i data-lucide="pause" class="w-5 h-5 fill-current"></i></span>
+          </button>
+          <button id="nextBtn" type="button" class="p-1.5 rounded-lg text-slate-300 hover:text-white transition" title="Siguiente">
+            <i data-lucide="skip-forward" class="w-5 h-5 fill-current"></i>
+          </button>
+          <button id="repeatBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white transition relative" title="Repetir">
+            <i data-lucide="repeat" class="w-4 h-4"></i>
+            <span id="repeatOneBadge" class="hidden absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center">1</span>
+          </button>
+        </div>
+
+        <div class="w-full flex items-center gap-2 text-[11px] text-blue-200/70 tabular-nums">
+          <span id="currentTimeLabel" class="w-9 text-right">0:00</span>
+          <input id="progressRange" type="range" min="0" max="100" value="0" step="0.1" class="player-range flex-1" aria-label="Progreso de reproducción" />
+          <span id="durationLabel" class="w-9">0:00</span>
+        </div>
+      </div>
+
+      <!-- Volume -->
+      <div class="hidden md:flex w-1/3 items-center justify-end gap-2">
+        <button id="muteBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white transition" title="Silenciar">
+          <span id="volOnWrap" class="inline-flex"><i data-lucide="volume-2" class="w-4 h-4"></i></span>
+          <span id="volOffWrap" class="inline-flex" style="display:none"><i data-lucide="volume-x" class="w-4 h-4"></i></span>
+        </button>
+        <input id="volumeRange" type="range" min="0" max="1" step="0.01" value="0.85" class="player-range w-24" aria-label="Volumen" />
+      </div>
+    </div>
+  </footer>
+
+  <!-- Panel de Administrador -->
+  <div id="adminModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+    <div class="bg-abyss-900 border border-blue-500/25 rounded-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto shadow-2xl select-text">
+      <div class="p-5 border-b border-blue-500/20 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-orange-500 to-red-600 text-white flex items-center justify-center">
+            <i data-lucide="shield" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="font-bold text-white text-base">Panel de Administrador</h3>
+            <p class="text-xs text-blue-300/75">Elige qué carpetas quedan libres y cuáles con contraseña</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1">
+          <button id="adminLogoutBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg text-xs text-slate-300 hover:bg-blue-500/15">Salir</button>
+          <button id="closeAdminBtn" type="button" class="p-1.5 rounded-lg hover:bg-blue-500/15 text-slate-400">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Paso: entrar -->
+      <form id="adminLoginForm" class="p-5 space-y-3">
+        <label for="adminPwdInput" class="block text-xs font-medium text-slate-300">Contraseña de administrador</label>
+        <input id="adminPwdInput" type="password" autocomplete="current-password" class="w-full bg-abyss-850 border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-orange-500" />
+        <p id="adminLoginError" class="hidden text-xs text-red-400 font-medium">Contraseña incorrecta.</p>
+        <button id="adminLoginBtn" type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 hover:from-orange-400 hover:to-red-500 text-white font-semibold text-sm transition">Entrar</button>
+      </form>
+
+      <!-- Paso: trabajar -->
+      <div id="adminWork" class="hidden p-4 sm:p-5 space-y-4">
+        <div id="ghConnected" class="space-y-4">
+          <div class="flex items-center gap-1.5 text-xs text-emerald-300">
+            <i data-lucide="check-circle-2" class="w-4 h-4"></i><span id="ghRepoLabel">Conectado a tu Google Drive</span>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <button id="upOpenBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 text-white font-semibold text-sm"><i data-lucide="upload" class="w-4 h-4"></i>Subir música</button>
+            <button id="adminRefreshBtn" type="button" class="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-abyss-800 border border-blue-500/30 text-white text-sm"><i data-lucide="refresh-cw" class="w-4 h-4 text-orange-400"></i>Actualizar</button>
+          </div>
+
+          <!-- Subir música -->
+          <div id="upBox" class="hidden space-y-2.5 rounded-xl border border-orange-500/30 bg-abyss-850/70 p-3">
+            <label class="block text-xs font-medium text-slate-300">1. Elige las canciones</label>
+            <div class="flex flex-wrap gap-2">
+              <label class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-abyss-800 border border-blue-500/30 text-xs text-white"><i data-lucide="music" class="w-4 h-4 text-orange-400"></i>Archivos<input id="upFiles" type="file" multiple accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac,.aac" class="hidden" /></label>
+              <label class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-abyss-800 border border-blue-500/30 text-xs text-white"><i data-lucide="folder-open" class="w-4 h-4 text-orange-400"></i>Una carpeta<input id="upDir" type="file" webkitdirectory directory multiple class="hidden" /></label>
+            </div>
+            <p id="upSummary" class="text-[11px] text-blue-300/80">Nada elegido.</p>
+            <label for="upDest" class="block text-xs font-medium text-slate-300">2. ¿A qué carpeta?</label>
+            <select id="upDest" class="w-full bg-abyss-900 border border-blue-500/30 rounded-lg px-2.5 py-2 text-sm text-white"></select>
+            <input id="upNewFolder" type="text" placeholder="Nombre de la carpeta nueva (ej. María y Marta/Ensayos)" class="hidden w-full bg-abyss-900 border border-blue-500/30 rounded-lg px-2.5 py-2 text-sm text-white focus:outline-none focus:border-orange-500" />
+            <div class="flex gap-2">
+              <button id="upGoBtn" type="button" class="flex-1 py-2 rounded-lg bg-gradient-to-r from-orange-500 to-red-600 text-white font-semibold text-sm">Subir</button>
+              <button id="upCancelBtn" type="button" class="px-3 py-2 rounded-lg bg-abyss-800 border border-blue-500/30 text-slate-200 text-sm">Cancelar</button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <h4 class="text-sm font-semibold text-white">Tus carpetas</h4>
+            <p class="text-[11px] text-slate-400">Las carpetas vienen de tu Google Drive (carpeta MAUZI MÚSICA). Pon contraseña a una y copia su enlace: quien lo reciba solo verá esa carpeta y sus subcarpetas.</p>
+            <div id="adminFolderList" class="space-y-1.5"></div>
+          </div>
+        </div>
+
+        <div id="adminProgressWrap" class="hidden">
+          <div class="h-2 rounded-full bg-abyss-800 overflow-hidden"><div id="adminProgressBar" class="h-full w-0 bg-gradient-to-r from-orange-500 to-red-600 transition-all"></div></div>
+        </div>
+        <pre id="adminLog" class="hidden bg-abyss-950 border border-blue-500/20 rounded-xl p-3 text-[11px] text-blue-200 max-h-40 overflow-y-auto whitespace-pre-wrap"></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed top-20 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Real HTML5 Audio Element -->
+  <audio id="audioPlayer" crossorigin="anonymous" preload="metadata"></audio>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus', 'webm']);
+      const FAV_STORAGE_KEY = 'folderbeats_favorites_v3';
+      const KEYS_STORAGE_KEY = 'folderbeats_llaves_v4'; // llaves de carpetas desbloqueadas en este dispositivo
+      const LAST_LINK_KEY = 'folderbeats_mi_enlace_v1';
+      const IS_STANDALONE = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+      // ?carpeta=... abre solo esa carpeta. Si la app se instaló desde ese enlace, al abrirla vuelve a esa carpeta.
+      const LINK_ID = null;   // App de admin: siempre la vista completa, nunca la carpeta de un grupo
+      const IDB_NAME = 'folderbeats_offline_db';
+      const IDB_VERSION = 1;
+      const STORE_TRACKS = 'offline_tracks';
+
+      const state = {
+        tracks: [],           // { id, title, folder, url, duration, isLocal, isDemo, relPath, cachedOffline }
+        activeFolder: 'ALL',  // 'ALL' | 'FAVORITES' | folderPath
+        expandedFolders: new Set(),
+        lib: null,
+        lockedGroups: [],     // carpetas con clave { id, nombre, visible, unlocked, token }
+        pendingUnlockFolder: null,
+        searchQuery: '',
+        currentTrackId: null,
+        isPlaying: false,
+        shuffle: false,
+        repeatMode: 'off',    // 'off' | 'all' | 'one'
+        favorites: new Set(),
+        sourceLabel: 'Demo integrada',
+        audioCtx: null,
+        analyser: null,
+        sourceNode: null,
+        vizRaf: null,
+        objectUrls: [],
+        db: null
+      };
+
+      // DOM Elements
+      const audio = document.getElementById('audioPlayer');
+      const folderUnlockModal = document.getElementById('folderUnlockModal');
+      const closeUnlockModalBtn = document.getElementById('closeUnlockModalBtn');
+      const unlockFolderNameLabel = document.getElementById('unlockFolderNameLabel');
+      const unlockForm = document.getElementById('unlockForm');
+      const lockPasswordInput = document.getElementById('lockPasswordInput');
+      const lockErrorMsg = document.getElementById('lockErrorMsg');
+      const togglePwdVisibilityBtn = document.getElementById('togglePwdVisibilityBtn');
+      const togglePwdIcon = document.getElementById('togglePwdIcon');
+
+
+      const folderListEl = document.getElementById('folderList');
+      const trackListEl = document.getElementById('trackList');
+      const emptyStateEl = document.getElementById('emptyState');
+      const activeFolderTitleEl = document.getElementById('activeFolderTitle');
+      const activeFolderMetaEl = document.getElementById('activeFolderMeta');
+      const folderBackBtn = document.getElementById('folderBackBtn');
+      const sourceBadgeEl = document.getElementById('sourceBadge');
+      const offlineCountText = document.getElementById('offlineCountText');
+      const searchInputEl = document.getElementById('searchInput');
+      const mobileSearchInputEl = document.getElementById('mobileSearchInput');
+      const folderInputEl = document.getElementById('folderInput');
+      const filesInputEl = document.getElementById('filesInput');
+      const playPauseBtn = document.getElementById('playPauseBtn');
+      const playIconWrap = document.getElementById('playIconWrap');
+      const pauseIconWrap = document.getElementById('pauseIconWrap');
+      const prevBtn = document.getElementById('prevBtn');
+      const nextBtn = document.getElementById('nextBtn');
+      const shuffleBtn = document.getElementById('shuffleBtn');
+      const repeatBtn = document.getElementById('repeatBtn');
+      const repeatOneBadge = document.getElementById('repeatOneBadge');
+      const progressRange = document.getElementById('progressRange');
+      const currentTimeLabel = document.getElementById('currentTimeLabel');
+      const durationLabel = document.getElementById('durationLabel');
+      const volumeRange = document.getElementById('volumeRange');
+      const muteBtn = document.getElementById('muteBtn');
+      const volOnWrap = document.getElementById('volOnWrap');
+      const volOffWrap = document.getElementById('volOffWrap');
+      function showMuteIcon(muted) {
+        volOnWrap.style.display = muted ? 'none' : '';
+        volOffWrap.style.display = muted ? '' : 'none';
+      }
+      const nowPlayingTitle = document.getElementById('nowPlayingTitle');
+      const nowPlayingFolder = document.getElementById('nowPlayingFolder');
+      const nowPlayingFavBtn = document.getElementById('nowPlayingFavBtn');
+      const playAllBtn = document.getElementById('playAllBtn');
+      const shuffleAllBtn = document.getElementById('shuffleAllBtn');
+      const sidebar = document.getElementById('sidebar');
+      const sidebarBackdrop = document.getElementById('sidebarBackdrop');
+      const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+      const closeSidebarBtn = document.getElementById('closeSidebarBtn');
+      const dropOverlay = document.getElementById('dropOverlay');
+      const clearOfflineBtn = document.getElementById('clearOfflineBtn');
+      const adminModal = document.getElementById('adminModal');
+      const openAdminBtn = document.getElementById('openAdminBtn');
+      const closeAdminBtn = document.getElementById('closeAdminBtn');
+      const adminLogoutBtn = document.getElementById('adminLogoutBtn');
+      const adminLoginForm = document.getElementById('adminLoginForm');
+      const adminPwdInput = document.getElementById('adminPwdInput');
+      const adminLoginError = document.getElementById('adminLoginError');
+      const adminLoginBtn = document.getElementById('adminLoginBtn');
+      const adminWork = document.getElementById('adminWork');
+      const adminFolderList = document.getElementById('adminFolderList');
+      const adminProgressWrap = document.getElementById('adminProgressWrap');
+      const adminProgressBar = document.getElementById('adminProgressBar');
+      const adminLog = document.getElementById('adminLog');
+      const visualizerCanvas = document.getElementById('visualizerCanvas');
+      const audioStatusLabel = document.getElementById('audioStatusLabel');
+      const toastContainer = document.getElementById('toastContainer');
+
+      // Load saved state safely
+      try {
+        const savedFavs = localStorage.getItem(FAV_STORAGE_KEY);
+        if (savedFavs) JSON.parse(savedFavs).forEach(id => state.favorites.add(id));
+      } catch (e) {}
+
+      function saveFavorites() {
+        try { localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(Array.from(state.favorites))); } catch (e) {}
+      }
+
+      // ===================== Cifrado (Web Crypto) =====================
+      const TE = new TextEncoder();
+      const TD = new TextDecoder();
+      const FOLDER_ITER = 250000;
+
+      function toB64(buf) {
+        const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+        let s = '';
+        for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+        return btoa(s);
+      }
+      function fromB64(str) {
+        return Uint8Array.from(atob(str), c => c.charCodeAt(0));
+      }
+      function randomBytes(n) {
+        return crypto.getRandomValues(new Uint8Array(n));
+      }
+      async function sha256Hex(text) {
+        const d = await crypto.subtle.digest('SHA-256', TE.encode(text));
+        return Array.from(new Uint8Array(d)).map(x => x.toString(16).padStart(2, '0')).join('');
+      }
+      async function pbkdf2Bits(password, saltBytes, iterations, bits) {
+        const base = await crypto.subtle.importKey('raw', TE.encode(password), 'PBKDF2', false, ['deriveBits']);
+        return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: saltBytes, iterations, hash: 'SHA-256' }, base, bits));
+      }
+      function importAesKey(raw) {
+        return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+      }
+      async function aesEncrypt(key, data) {
+        const iv = randomBytes(12);
+        const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, data);
+        return { iv, ct: new Uint8Array(ct) };
+      }
+      async function aesDecrypt(key, iv, data) {
+        return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, data));
+      }
+      async function folderRawKey(password, saltB64, iter) {
+        return pbkdf2Bits(password, fromB64(saltB64), iter || FOLDER_ITER, 256);
+      }
+      function cryptoAvailable() {
+        return Boolean(window.crypto && crypto.subtle);
+      }
+
+      // ===================== Google Drive: conexión =====================
+      function scriptUrl() { return ((window.FOLDERBEATS_CONFIG || {}).scriptUrl || '').trim(); }
+      async function api(accion, datos = {}) {
+        const url = scriptUrl();
+        if (!url) { const e = new Error('Falta conectar Google Drive (dirección del script).'); e.server = true; throw e; }
+        let res;
+        try {
+          res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ accion, ...datos }), redirect: 'follow' });
+        } catch (e) { const er = new Error('Sin conexión a internet.'); er.offline = true; throw er; }
+        let j;
+        try { j = await res.json(); } catch (e) { throw new Error('Google no respondió bien. Intenta de nuevo.'); }
+        if (!j.ok) { const er = new Error(j.error || 'Error'); er.server = true; er.clave = !!j.clave; er.admin = !!j.admin; throw er; }
+        return j;
+      }
+      const DATA_CACHE = 'folderbeats_cache_v5_';
+      function cacheGet(k) { try { return JSON.parse(localStorage.getItem(DATA_CACHE + k) || 'null'); } catch (e) { return null; } }
+      function cacheSet(k, v) { try { localStorage.setItem(DATA_CACHE + k, JSON.stringify(v)); } catch (e) {} }
+
+      // ===================== Carpetas con clave (visitantes) =====================
+      // Al poner la clave una vez, el aparato guarda un "pase" y ya no la vuelve a pedir.
+      const PASES_KEY = 'folderbeats_pases_v5';
+      function loadPases() { try { return JSON.parse(localStorage.getItem(PASES_KEY) || '{}') || {}; } catch (e) { return {}; } }
+      function savePase(id, token) { try { const p = loadPases(); p[id] = token; localStorage.setItem(PASES_KEY, JSON.stringify(p)); } catch (e) {} }
+      function dropPase(id) { try { const p = loadPases(); delete p[id]; localStorage.setItem(PASES_KEY, JSON.stringify(p)); } catch (e) {} }
+
+      function findGroupForFolder(folderPath) {
+        if (!folderPath || folderPath === 'ALL' || folderPath === 'FAVORITES') return null;
+        return state.lockedGroups.find(g => g.visible && g.nombre && (folderPath === g.nombre || folderPath.startsWith(g.nombre + '/'))) || null;
+      }
+      function isFolderCurrentlyLocked(folderPath) {
+        const g = findGroupForFolder(folderPath);
+        return Boolean(g && !g.unlocked);
+      }
+
+      function driveTrack(c, groupId) {
+        return {
+          id: `d-${c.id}`, fileId: c.id, title: c.title, folder: c.folder || 'General',
+          url: null, remoteUrl: 'drive', groupId: groupId || null,
+          duration: null, isLocal: false, isDemo: false, cachedOffline: false, relPath: ''
+        };
+      }
+      function setDriveTracks(canciones, label) {
+        revokeObjectUrls();
+        state.tracks = (canciones || []).map(c => driveTrack(c, null));
+        state.tracks.forEach(t => { const top = t.folder.split('/')[0]; if (top) state.expandedFolders.add(top); });
+        state.sourceLabel = label;
+        state.activeFolder = 'ALL';
+        state.currentTrackId = null;
+        updateOfflineCounter();
+        renderAll();
+        markCachedTracks();
+      }
+      function addGroupTracks(group, canciones) {
+        group.unlocked = true;
+        (canciones || []).forEach(c => {
+          if (!state.tracks.some(t => t.id === `d-${c.id}`)) state.tracks.push(driveTrack(c, group.id));
+        });
+        const top = (group.nombre || '').split('/')[0];
+        if (top) state.expandedFolders.add(top);
+        setTimeout(markCachedTracks, 0);
+      }
+      async function openGroup(group, cred) {
+        const r = await api('carpeta', { id: group.id, ...cred });
+        group.nombre = r.nombre;
+        group.token = r.token;
+        savePase(group.id, r.token);
+        cacheSet(`carpeta_${group.id}`, { nombre: r.nombre, canciones: r.canciones });
+        addGroupTracks(group, r.canciones);
+        // Enlace de grupo: descarga sola toda su carpeta
+        setTimeout(() => autoDownloadFolder(group.nombre), 1200);
+      }
+
+      function openFolderUnlockModal(folderPath) {
+        const g = findGroupForFolder(folderPath) || (LINK_ID ? state.lockedGroups[0] : null);
+        if (!g || g.unlocked) return;
+        state.pendingUnlockFolder = g.id;
+        unlockFolderNameLabel.textContent = g.nombre || 'Carpeta protegida';
+        lockErrorMsg.classList.add('hidden');
+        lockPasswordInput.value = '';
+        folderUnlockModal.classList.remove('hidden');
+        folderUnlockModal.classList.add('flex');
+        setTimeout(() => lockPasswordInput.focus(), 50);
+      }
+
+      function closeFolderUnlockModal() {
+        folderUnlockModal.classList.add('hidden');
+        folderUnlockModal.classList.remove('flex');
+        state.pendingUnlockFolder = null;
+      }
+
+      closeUnlockModalBtn.addEventListener('click', closeFolderUnlockModal);
+      folderUnlockModal.addEventListener('click', e => {
+        if (e.target === folderUnlockModal) closeFolderUnlockModal();
+      });
+
+      unlockForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        const g = state.lockedGroups.find(x => x.id === state.pendingUnlockFolder);
+        if (!g) return;
+        const submitBtn = unlockForm.querySelector('button[type="submit"]');
+        submitBtn.disabled = true;
+        lockErrorMsg.classList.add('hidden');
+        try {
+          await openGroup(g, { clave: lockPasswordInput.value });
+          state.activeFolder = g.nombre;
+          closeFolderUnlockModal();
+          renderAll();
+          showToast(`Carpeta "${g.nombre}" abierta.`, 'success');
+        } catch (err) {
+          if (err.clave) lockErrorMsg.classList.remove('hidden');
+          else showToast(err.offline ? 'Necesitas internet para poner la clave la primera vez.' : err.message, 'error');
+        } finally {
+          submitBtn.disabled = false;
+        }
+      });
+
+      togglePwdVisibilityBtn.addEventListener('click', () => {
+        const isPwd = lockPasswordInput.type === 'password';
+        lockPasswordInput.type = isPwd ? 'text' : 'password';
+        togglePwdIcon.setAttribute('data-lucide', isPwd ? 'eye-off' : 'eye');
+        if (window.lucide) lucide.createIcons();
+      });
+
+
+      // IndexedDB Offline Storage
+      function openOfflineDB() {
+        return new Promise(resolve => {
+          if (!window.indexedDB) return resolve(null);
+          try {
+            const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+            req.onupgradeneeded = e => {
+              const db = e.target.result;
+              if (!db.objectStoreNames.contains(STORE_TRACKS)) {
+                db.createObjectStore(STORE_TRACKS, { keyPath: 'id' });
+              }
+            };
+            req.onsuccess = () => {
+              state.db = req.result;
+              resolve(state.db);
+            };
+            req.onerror = () => resolve(null);
+          } catch (e) { resolve(null); }
+        });
+      }
+
+      async function saveTrackToOfflineDB(trackObj, blob) {
+        if (!state.db || !blob) return;
+        try {
+          const tx = state.db.transaction(STORE_TRACKS, 'readwrite');
+          tx.objectStore(STORE_TRACKS).put({
+            id: trackObj.id,
+            title: trackObj.title,
+            folder: trackObj.folder,
+            relPath: trackObj.relPath,
+            duration: trackObj.duration,
+            enc: trackObj.enc ? { ...trackObj.enc, groupId: trackObj.groupId } : null,
+            blob
+          });
+          trackObj.cachedOffline = true;
+          updateOfflineCounter();
+        } catch (e) {}
+      }
+
+      function loadOfflineTracksFromDB() {
+        return new Promise(resolve => {
+          if (!state.db) return resolve([]);
+          try {
+            const tx = state.db.transaction(STORE_TRACKS, 'readonly');
+            const req = tx.objectStore(STORE_TRACKS).getAll();
+            req.onsuccess = () => resolve(req.result || []);
+            req.onerror = () => resolve([]);
+          } catch (e) { resolve([]); }
+        });
+      }
+
+      function getOfflineRecord(id) {
+        return new Promise(resolve => {
+          if (!state.db) return resolve(null);
+          try {
+            const req = state.db.transaction(STORE_TRACKS, 'readonly').objectStore(STORE_TRACKS).get(id);
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => resolve(null);
+          } catch (e) { resolve(null); }
+        });
+      }
+
+      function getOfflineIds() {
+        return new Promise(resolve => {
+          if (!state.db) return resolve(new Set());
+          try {
+            const req = state.db.transaction(STORE_TRACKS, 'readonly').objectStore(STORE_TRACKS).getAllKeys();
+            req.onsuccess = () => resolve(new Set(req.result || []));
+            req.onerror = () => resolve(new Set());
+          } catch (e) { resolve(new Set()); }
+        });
+      }
+
+      // Marca con el punto naranja las canciones que ya están guardadas en el dispositivo
+      async function markCachedTracks() {
+        const ids = await getOfflineIds();
+        state.tracks.forEach(t => { if (t.remoteUrl) t.cachedOffline = ids.has(t.id); });
+        updateOfflineCounter();
+        renderTracklist();
+        if (window.lucide) lucide.createIcons();
+      }
+
+      async function clearOfflineDB() {
+        if (!state.db) return;
+        try {
+          const tx = state.db.transaction(STORE_TRACKS, 'readwrite');
+          tx.objectStore(STORE_TRACKS).clear();
+          state.tracks.forEach(t => { t.cachedOffline = false; });
+          updateOfflineCounter();
+          renderTracklist();
+          showToast('Caché sin conexión vaciada.', 'info');
+        } catch (e) {}
+      }
+
+      function updateOfflineCounter() {
+        const count = state.tracks.filter(t => t.cachedOffline).length;
+        offlineCountText.textContent = `Offline: ${count}`;
+      }
+
+      clearOfflineBtn.addEventListener('click', clearOfflineDB);
+
+      function showToast(message, type = 'info') {
+        const colors = {
+          info: 'bg-abyss-800 border-blue-500/30 text-slate-100',
+          success: 'bg-orange-950/95 border-orange-500/50 text-orange-100',
+          error: 'bg-red-950/95 border-red-500/50 text-red-100'
+        };
+        const el = document.createElement('div');
+        el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-medium shadow-xl transition-all duration-300 ${colors[type] || colors.info}`;
+        el.textContent = message;
+        toastContainer.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          setTimeout(() => el.remove(), 300);
+        }, Math.max(3200, message.length * 70));
+      }
+
+      function formatTime(sec) {
+        if (!Number.isFinite(sec) || sec < 0) return '0:00';
+        const m = Math.floor(sec / 60);
+        const s = Math.floor(sec % 60);
+        return `${m}:${s < 10 ? '0' : ''}${s}`;
+      }
+
+      function cleanTitle(filename) {
+        return filename.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+      }
+
+      function isAudioFile(name) {
+        const ext = name.split('.').pop().toLowerCase();
+        return AUDIO_EXTS.has(ext);
+      }
+
+      function createSynthWavBlob(notes, bpm = 92, waveform = 'sine') {
+        const sampleRate = 22050;
+        const beatDur = 60 / bpm;
+        const totalSec = notes.length * beatDur;
+        const numSamples = Math.floor(sampleRate * totalSec);
+        const buffer = new ArrayBuffer(44 + numSamples * 2);
+        const view = new DataView(buffer);
+
+        function writeStr(offset, str) {
+          for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+        }
+        writeStr(0, 'RIFF');
+        view.setUint32(4, 36 + numSamples * 2, true);
+        writeStr(8, 'WAVE');
+        writeStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, sampleRate * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeStr(36, 'data');
+        view.setUint32(40, numSamples * 2, true);
+
+        let offset = 44;
+        for (let i = 0; i < numSamples; i++) {
+          const t = i / sampleRate;
+          const noteIdx = Math.min(notes.length - 1, Math.floor(t / beatDur));
+          const localT = t - noteIdx * beatDur;
+          const freq = notes[noteIdx];
+          const env = Math.min(1, localT * 18) * Math.exp(-localT * 2.4);
+
+          let sample = 0;
+          if (freq > 0) {
+            const p = 2 * Math.PI * freq * t;
+            if (waveform === 'warm') {
+              sample = (Math.sin(p) * 0.6 + Math.sin(p * 1.5) * 0.25 + Math.sin(p * 2) * 0.15) * env;
+            } else if (waveform === 'synth') {
+              sample = (Math.sin(p) * 0.5 + (Math.sin(p * 2) > 0 ? 0.15 : -0.15)) * env;
+            } else {
+              sample = (Math.sin(p) * 0.7 + Math.sin(p * 0.5) * 0.3) * env;
+            }
+          }
+          const clamped = Math.max(-1, Math.min(1, sample * 0.45));
+          view.setInt16(offset, clamped * 32767, true);
+          offset += 2;
+        }
+        return new Blob([buffer], { type: 'audio/wav' });
+      }
+
+      function loadDemoLibrary() {
+        revokeObjectUrls();
+        const demos = [
+          { title: 'Brisa Nocturna (Demo)', folder: 'Electrónica/Lo-Fi', notes: [261.63, 329.63, 392.00, 493.88, 392.00, 329.63, 293.66, 349.23, 440.00, 349.23, 293.66, 246.94], bpm: 84, wave: 'warm' },
+          { title: 'Café de Domingo (Demo)', folder: 'Electrónica/Lo-Fi', notes: [220.00, 261.63, 329.63, 392.00, 329.63, 261.63, 196.00, 246.94, 293.66, 392.00, 293.66, 246.94], bpm: 76, wave: 'warm' },
+          { title: 'Horizonte Neón (Demo)', folder: 'Electrónica/Synthwave', notes: [130.81, 130.81, 196.00, 164.81, 146.83, 146.83, 220.00, 196.00, 130.81, 164.81, 261.63, 196.00], bpm: 112, wave: 'synth' },
+          { title: 'Ruta Estelar (Demo)', folder: 'Electrónica/Synthwave', notes: [174.61, 220.00, 261.63, 349.23, 261.63, 220.00, 164.81, 196.00, 246.94, 329.63, 246.94, 196.00], bpm: 118, wave: 'synth' },
+          { title: 'Cuerdas al Alba (Demo)', folder: 'Acústico/Guitarra', notes: [329.63, 392.00, 440.00, 523.25, 440.00, 392.00, 293.66, 349.23, 392.00, 440.00, 349.23, 293.66], bpm: 88, wave: 'sine' }
+        ];
+
+        state.tracks = demos.map((d, idx) => {
+          const blob = createSynthWavBlob(d.notes, d.bpm, d.wave);
+          const url = URL.createObjectURL(blob);
+          state.objectUrls.push(url);
+          return {
+            id: `demo-${idx}`,
+            title: d.title,
+            folder: d.folder,
+            url,
+            duration: (d.notes.length * 60) / d.bpm,
+            isLocal: false,
+            isDemo: true,
+            cachedOffline: true,
+            relPath: `musica/${d.folder}/${d.title}.wav`
+          };
+        });
+
+        state.expandedFolders.add('Electrónica');
+        state.expandedFolders.add('Acústico');
+        state.sourceLabel = 'Demo integrada';
+        state.activeFolder = 'ALL';
+        const unlockedList = getFilteredTracks();
+        state.currentTrackId = unlockedList[0]?.id || null;
+        if (state.currentTrackId) loadTrack(state.currentTrackId, false);
+        updateOfflineCounter();
+        renderAll();
+      }
+
+      function revokeObjectUrls() {
+        state.objectUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch (e) {} });
+        state.objectUrls = [];
+      }
+
+      async function handleLocalFiles(fileList) {
+        const files = Array.from(fileList).filter(f => isAudioFile(f.name));
+        if (files.length === 0) {
+          showToast('No se encontraron archivos de audio compatibles (MP3, WAV, OGG, M4A, FLAC).', 'error');
+          return;
+        }
+
+        revokeObjectUrls();
+        const newTracks = [];
+        for (let idx = 0; idx < files.length; idx++) {
+          const file = files[idx];
+          const rel = file.webkitRelativePath || file.name;
+          const parts = rel.split('/').filter(Boolean);
+          let folder = 'Archivos sueltos';
+          if (parts.length >= 2) {
+            folder = parts.length === 2 ? parts[0] : parts.slice(1, -1).join('/');
+          }
+          const url = URL.createObjectURL(file);
+          state.objectUrls.push(url);
+          const trackObj = {
+            id: `local-${rel}`,
+            title: cleanTitle(file.name),
+            folder,
+            url,
+            duration: null,
+            isLocal: true,
+            isDemo: false,
+            cachedOffline: false,
+            relPath: rel
+          };
+          await saveTrackToOfflineDB(trackObj, file);
+          newTracks.push(trackObj);
+          const topFolder = folder.split('/')[0];
+          if (topFolder) state.expandedFolders.add(topFolder);
+        }
+
+        state.tracks = newTracks;
+        state.sourceLabel = `Offline local (${newTracks.length})`;
+        state.activeFolder = 'ALL';
+        updateOfflineCounter();
+        renderAll();
+        const visible = getFilteredTracks();
+        if (visible.length > 0) loadTrack(visible[0].id, true);
+        showToast(`${newTracks.length} canciones guardadas automáticamente sin conexión.`, 'success');
+      }
+
+      async function tryAutoLoadHostedMusic() {
+        if (!scriptUrl()) return false;
+        if (LINK_ID) {
+          // Enlace de una carpeta: solo esa carpeta existe para este usuario
+          const g = { id: LINK_ID, nombre: '', visible: true, unlocked: false, token: null };
+          state.lockedGroups = [g];
+          const cached = cacheGet(`carpeta_${LINK_ID}`);
+          if (cached) g.nombre = cached.nombre;
+          setDriveTracks([], 'Mi carpeta');
+          const pase = loadPases()[LINK_ID];
+          try {
+            if (pase) await openGroup(g, { token: pase });
+            else g.nombre = (await api('info', { id: LINK_ID })).nombre;
+          } catch (err) {
+            if (err.server && err.clave) {
+              dropPase(LINK_ID);                       // cambiaron la clave: se pide otra vez
+              try { g.nombre = (await api('info', { id: LINK_ID })).nombre; } catch (e) {}
+            } else if (err.server) {
+              showToast(err.message, 'error');
+              if (!g.nombre) return true;
+            } else if (pase && cached) {
+              addGroupTracks(g, cached.canciones);     // sin internet: lo que ya conoce
+            }
+          }
+          state.sourceLabel = g.nombre || 'Mi carpeta';
+          state.activeFolder = g.unlocked ? g.nombre : 'ALL';
+          renderAll();
+          if (!g.unlocked && g.nombre) setTimeout(() => openFolderUnlockModal(g.nombre), 300);
+          return true;
+        }
+        // Enlace principal: solo carpetas sin clave
+        let canciones = null;
+        try {
+          canciones = (await api('lista')).canciones;
+          cacheSet('lista', canciones);
+        } catch (err) {
+          canciones = cacheGet('lista');
+          if (!canciones && err.server) showToast(err.message, 'error');
+        }
+        if (!canciones) return false;
+        state.lockedGroups = [];
+        setDriveTracks(canciones, 'Mi música');
+        return true;
+      }
+
+      // Build Hierarchical Subfolder Tree
+      function buildFolderTree() {
+        const root = { children: new Map(), directCount: 0, totalCount: 0 };
+        state.tracks.forEach(t => {
+          const parts = t.folder.split('/').filter(Boolean);
+          let node = root;
+          let accPath = '';
+          parts.forEach((part, idx) => {
+            accPath = accPath ? `${accPath}/${part}` : part;
+            if (!node.children.has(part)) {
+              node.children.set(part, { name: part, path: accPath, children: new Map(), directCount: 0, totalCount: 0 });
+            }
+            node = node.children.get(part);
+            node.totalCount++;
+            if (idx === parts.length - 1) node.directCount++;
+          });
+        });
+        // Carpetas bloqueadas aún sin abrir: se muestran con candado
+        state.lockedGroups.filter(g => g.visible && !g.unlocked).forEach(g => {
+          let node = root;
+          let accPath = '';
+          g.nombre.split('/').filter(Boolean).forEach(part => {
+            accPath = accPath ? `${accPath}/${part}` : part;
+            if (!node.children.has(part)) {
+              node.children.set(part, { name: part, path: accPath, children: new Map(), directCount: 0, totalCount: 0 });
+            }
+            node = node.children.get(part);
+          });
+        });
+        return root;
+      }
+
+      function renderFolderTreeNodes(node, depth = 0) {
+        let html = '';
+        const sorted = Array.from(node.children.values()).sort((a, b) => a.name.localeCompare(b.name));
+        sorted.forEach(child => {
+          const hasChildren = child.children.size > 0;
+          const isExpanded = state.expandedFolders.has(child.path);
+          const isActive = state.activeFolder === child.path;
+          const lockGroup = findGroupForFolder(child.path);
+          const lockInfo = lockGroup ? { isUnlocked: lockGroup.unlocked } : null;
+          const isLocked = Boolean(lockInfo && !lockInfo.isUnlocked);
+          const padLeft = 10 + depth * 14;
+
+          let lockIconHtml = '';
+          if (lockInfo) {
+            lockIconHtml = lockInfo.isUnlocked
+              ? `<i data-lucide="unlock" class="w-3.5 h-3.5 text-emerald-400 shrink-0" title="Desbloqueada"></i>`
+              : `<i data-lucide="lock" class="w-3.5 h-3.5 text-orange-400 shrink-0" title="Protegida con contraseña"></i>`;
+          }
+
+          html += `
+            <div>
+              <div class="flex items-center gap-1 rounded-xl pr-1 transition ${
+                isActive ? 'bg-gradient-to-r from-orange-500/20 to-red-600/15 border border-orange-500/40' : 'hover:bg-blue-500/10 border border-transparent'
+              }" style="padding-left: ${padLeft}px;">
+                ${hasChildren
+                  ? `<button type="button" data-toggle-folder="${escapeHtml(child.path)}" class="toggle-folder-btn p-1 rounded text-blue-300/70 hover:text-white shrink-0" aria-label="Expandir subcarpeta">
+                       <i data-lucide="${isExpanded ? 'chevron-down' : 'chevron-right'}" class="w-3.5 h-3.5"></i>
+                     </button>`
+                  : `<span class="w-5 shrink-0"></span>`
+                }
+                <button type="button" data-folder-id="${escapeHtml(child.path)}" class="folder-btn flex-1 flex items-center justify-between gap-2 py-2 text-left text-sm min-w-0 ${
+                  isActive ? 'text-orange-300 font-semibold' : 'text-slate-300 hover:text-white'
+                }">
+                  <span class="flex items-center gap-2 min-w-0">
+                    <i data-lucide="${hasChildren && isExpanded ? 'folder-open' : 'folder'}" class="w-4 h-4 shrink-0 ${isActive ? 'text-orange-400' : 'text-blue-400/80'}"></i>
+                    <span class="truncate">${escapeHtml(child.name)}</span>
+                  </span>
+                  <span class="flex items-center gap-1.5 shrink-0">
+                    ${lockIconHtml}
+                    <span class="text-[11px] px-2 py-0.5 rounded-full ${isActive ? 'bg-orange-500/25 text-orange-200' : 'bg-abyss-800 text-blue-300/70'}">${isLocked ? '•••' : child.totalCount}</span>
+                  </span>
+                </button>
+              </div>
+              ${hasChildren && isExpanded ? `<div class="mt-0.5 space-y-0.5">${renderFolderTreeNodes(child, depth + 1)}</div>` : ''}
+            </div>
+          `;
+        });
+        return html;
+      }
+
+      function getFilteredTracks() {
+        const q = state.searchQuery.trim().toLowerCase();
+        return state.tracks.filter(t => {
+          // Never expose tracks from a locked folder until unlocked
+          if (isFolderCurrentlyLocked(t.folder)) return false;
+          if (state.activeFolder === 'FAVORITES' && !state.favorites.has(t.id)) return false;
+          if (state.activeFolder !== 'ALL' && state.activeFolder !== 'FAVORITES') {
+            if (t.folder !== state.activeFolder && !t.folder.startsWith(state.activeFolder + '/')) return false;
+          }
+          if (q && !t.title.toLowerCase().includes(q) && !t.folder.toLowerCase().includes(q)) return false;
+          return true;
+        });
+      }
+
+      function renderFolders() {
+        const accessibleTracks = state.tracks.filter(t => !isFolderCurrentlyLocked(t.folder));
+        const favCount = accessibleTracks.filter(t => state.favorites.has(t.id)).length;
+        const topItems = [
+          { id: 'ALL', label: 'Inicio', icon: 'home', count: accessibleTracks.length },
+          { id: 'FAVORITES', label: 'Favoritos', icon: 'heart', count: favCount }
+        ];
+
+        let html = topItems.map(item => {
+          const isActive = state.activeFolder === item.id;
+          return `
+            <button type="button" data-folder-id="${escapeHtml(item.id)}"
+              class="folder-btn w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-left text-sm transition ${
+                isActive
+                  ? 'bg-gradient-to-r from-orange-500/20 to-red-600/15 text-orange-300 font-semibold border border-orange-500/40'
+                  : 'text-slate-300 hover:bg-blue-500/10 hover:text-white border border-transparent'
+              }">
+              <span class="flex items-center gap-2.5 min-w-0">
+                <i data-lucide="${item.icon}" class="w-4 h-4 shrink-0 ${isActive ? 'text-orange-400' : 'text-blue-400/80'}"></i>
+                <span class="truncate">${escapeHtml(item.label)}</span>
+              </span>
+              <span class="text-xs px-2 py-0.5 rounded-full ${isActive ? 'bg-orange-500/25 text-orange-200' : 'bg-abyss-800 text-blue-300/70'}">${item.count}</span>
+            </button>
+          `;
+        }).join('');
+
+        html += `<div class="pt-2 pb-1 px-2 text-[10px] font-semibold uppercase tracking-wider text-blue-400/60">Subcarpetas</div>`;
+        html += renderFolderTreeNodes(buildFolderTree(), 0);
+        folderListEl.innerHTML = html;
+      }
+
+      // ===================== Navegación por carpetas =====================
+      // Raíz: en el enlace principal, "ALL" (lista de carpetas); en el enlace de una carpeta, esa carpeta.
+      function rootFolder() {
+        const g = LINK_ID ? state.lockedGroups[0] : null;
+        return g && g.unlocked && g.nombre ? g.nombre : 'ALL';
+      }
+      function parentOf(folder) {
+        if (!folder || folder === 'ALL' || folder === 'FAVORITES' || folder === rootFolder()) return null;
+        const parts = folder.split('/');
+        parts.pop();
+        const p = parts.join('/');
+        return p || 'ALL';
+      }
+      function findTreeNode(path) {
+        let node = buildFolderTree();
+        if (!path || path === 'ALL') return node;
+        for (const part of path.split('/')) {
+          node = node.children.get(part);
+          if (!node) return null;
+        }
+        return node;
+      }
+
+      // Botón "atrás" del celular: sube una carpeta a la vez; en la principal sale de la app
+      let navGuard = false;
+      function ensureGuard() {
+        if (!navGuard && state.activeFolder !== rootFolder()) {
+          try { history.pushState({ folderbeats: true }, ''); navGuard = true; } catch (e) {}
+        }
+      }
+      function navigateTo(folder) {
+        state.activeFolder = folder;
+        state.searchQuery = '';
+        searchInputEl.value = '';
+        mobileSearchInputEl.value = '';
+        const top = folder.split('/')[0];
+        if (top) state.expandedFolders.add(top);
+        renderAll();
+        ensureGuard();
+        const main = document.querySelector('main');
+        if (main) main.scrollTop = 0;
+        autoDownloadFolder(folder);
+      }
+      function goUp() {
+        const p = parentOf(state.activeFolder) || rootFolder();
+        state.activeFolder = state.activeFolder === 'FAVORITES' ? rootFolder() : p;
+        renderAll();
+      }
+      window.addEventListener('popstate', () => {
+        navGuard = false;
+        // Primero se cierran ventanas abiertas
+        if (!sidebar.classList.contains('-translate-x-full') && window.innerWidth < 1024) {
+          closeSidebar();
+          ensureGuard();
+          return;
+        }
+        if (state.activeFolder !== rootFolder()) {
+          goUp();
+          ensureGuard();
+        }
+      });
+
+      function songRowHtml(track, index, showFolder) {
+        const isCurrent = track.id === state.currentTrackId;
+        const isFav = state.favorites.has(track.id);
+        const durText = track.duration ? formatTime(track.duration) : '--:--';
+        return `
+          <div data-track-id="${escapeHtml(track.id)}"
+            class="track-row group grid grid-cols-[36px_1fr_44px] sm:grid-cols-[40px_1fr_180px_80px_44px] items-center gap-3 px-3 py-2.5 rounded-xl cursor-pointer transition ${
+              isCurrent ? 'bg-gradient-to-r from-orange-500/15 to-red-600/10 text-orange-200 border border-orange-500/25' : 'hover:bg-blue-500/10 text-slate-200 border border-transparent'
+            }">
+            <div class="flex items-center justify-center text-xs tabular-nums">
+              ${isCurrent && state.isPlaying
+                ? `<div class="eq-playing flex items-end gap-0.5 h-4">
+                     <span class="bar-1 w-1 bg-orange-400 rounded-full"></span>
+                     <span class="bar-2 w-1 bg-red-500 rounded-full"></span>
+                     <span class="bar-3 w-1 bg-orange-400 rounded-full"></span>
+                   </div>`
+                : `<span class="${isCurrent ? 'text-orange-400 font-bold' : 'text-slate-500 group-hover:hidden'}">${index + 1}</span>
+                   <i data-lucide="play" class="w-3.5 h-3.5 text-orange-400 fill-current hidden ${isCurrent ? '' : 'group-hover:block'}"></i>`
+              }
+            </div>
+            <div class="min-w-0 flex items-center gap-2">
+              <div class="min-w-0">
+                <p class="text-sm font-medium truncate ${isCurrent ? 'text-orange-300' : 'text-white'}">${escapeHtml(track.title)}</p>
+                ${showFolder ? `<p class="text-xs text-blue-300/70 truncate sm:hidden">${escapeHtml(track.folder)}</p>` : ''}
+              </div>
+              ${track.cachedOffline ? `<span title="Disponible sin conexión" class="shrink-0 w-2 h-2 rounded-full bg-orange-400"></span>` : ''}
+            </div>
+            <div class="hidden sm:flex items-center gap-1.5 text-xs text-blue-300/75 truncate">
+              <i data-lucide="folder" class="w-3.5 h-3.5 text-blue-400/60 shrink-0"></i>
+              <span class="truncate">${escapeHtml(track.folder)}</span>
+            </div>
+            <div class="hidden sm:block text-right text-xs text-slate-400 tabular-nums">${durText}</div>
+            <div class="flex items-center justify-end">
+              <button type="button" data-fav-id="${escapeHtml(track.id)}" class="fav-btn p-1.5 rounded-lg hover:bg-blue-500/15 transition ${isFav ? 'text-red-500' : 'text-slate-500 hover:text-slate-200'}" aria-label="Favorito">
+                <i data-lucide="heart" class="w-4 h-4 ${isFav ? 'fill-current' : ''}"></i>
+              </button>
+            </div>
+          </div>`;
+      }
+
+      function folderCardHtml(node) {
+        const g = findGroupForFolder(node.path);
+        const locked = Boolean(g && !g.unlocked);
+        const subs = node.children.size;
+        const meta = locked ? 'Protegida con clave'
+          : [subs ? `${subs} ${subs === 1 ? 'carpeta' : 'carpetas'}` : '', `${node.totalCount} ${node.totalCount === 1 ? 'canción' : 'canciones'}`].filter(Boolean).join(' · ');
+        return `
+          <button type="button" data-open-folder="${escapeHtml(node.path)}" class="w-full flex items-center gap-3 px-3 py-3 mb-2 rounded-xl text-left bg-abyss-850/60 hover:bg-blue-500/10 border border-blue-500/15 transition">
+            <span class="w-11 h-11 rounded-xl ${locked ? 'bg-orange-500/20 text-orange-300' : 'bg-gradient-to-br from-orange-500/25 to-red-600/20 text-orange-400'} flex items-center justify-center shrink-0">
+              <i data-lucide="${locked ? 'lock' : 'folder'}" class="w-5 h-5"></i>
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="block text-sm sm:text-base font-semibold text-white truncate">${escapeHtml(node.name)}</span>
+              <span class="block text-xs text-blue-300/70">${meta}</span>
+            </span>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 shrink-0"></i>
+          </button>`;
+      }
+
+      function renderTracklist() {
+        sourceBadgeEl.textContent = state.sourceLabel;
+        const searching = state.searchQuery.trim() !== '';
+        const flat = searching || state.activeFolder === 'FAVORITES';
+        const atRoot = state.activeFolder === rootFolder();
+        folderBackBtn.classList.toggle('hidden', atRoot || searching);
+
+        if (flat) {
+          // Búsqueda o favoritos: lista de canciones
+          const filtered = getFilteredTracks();
+          activeFolderTitleEl.textContent = searching ? 'Resultados' : 'Favoritos';
+          activeFolderMetaEl.textContent = `${filtered.length} ${filtered.length === 1 ? 'canción' : 'canciones'}`;
+          trackListEl.innerHTML = filtered.map((t, i) => songRowHtml(t, i, true)).join('');
+          emptyStateEl.classList.toggle('hidden', filtered.length > 0);
+          return;
+        }
+
+        // Vista de carpeta: primero sus carpetas, luego sus canciones
+        const path = state.activeFolder === 'ALL' ? '' : state.activeFolder;
+        const node = findTreeNode(path) || { children: new Map(), totalCount: 0 };
+        const subfolders = Array.from(node.children.values()).sort((a, b) => a.name.localeCompare(b.name));
+        const songs = path ? state.tracks.filter(t => t.folder === path && !isFolderCurrentlyLocked(t.folder)) : [];
+        activeFolderTitleEl.textContent = path ? path.split('/').pop() : (LINK_ID ? 'Mi carpeta' : 'Mis carpetas');
+        const parts = [];
+        if (subfolders.length) parts.push(`${subfolders.length} ${subfolders.length === 1 ? 'carpeta' : 'carpetas'}`);
+        if (songs.length || !subfolders.length) parts.push(`${songs.length} ${songs.length === 1 ? 'canción' : 'canciones'}`);
+        activeFolderMetaEl.textContent = parts.join(' · ');
+        trackListEl.innerHTML = subfolders.map(folderCardHtml).join('') + songs.map((t, i) => songRowHtml(t, i, false)).join('');
+        emptyStateEl.classList.toggle('hidden', subfolders.length + songs.length > 0);
+      }
+
+      function updatePlayerUI() {
+        const current = state.tracks.find(t => t.id === state.currentTrackId);
+        if (current) {
+          nowPlayingTitle.textContent = current.title;
+          nowPlayingFolder.textContent = current.folder;
+          const isFav = state.favorites.has(current.id);
+          nowPlayingFavBtn.classList.toggle('text-red-500', isFav);
+          nowPlayingFavBtn.classList.toggle('text-slate-400', !isFav);
+        } else {
+          nowPlayingTitle.textContent = 'Selecciona una canción';
+          nowPlayingFolder.textContent = 'CORO MAUZI';
+        }
+
+        playIconWrap.style.display = state.isPlaying ? 'none' : '';
+        pauseIconWrap.style.display = state.isPlaying ? '' : 'none';
+        audioStatusLabel.textContent = state.isPlaying ? 'Reproduciendo' : 'Pausado';
+
+        shuffleBtn.classList.toggle('text-orange-400', state.shuffle);
+        shuffleBtn.classList.toggle('text-slate-400', !state.shuffle);
+
+        repeatBtn.classList.toggle('text-orange-400', state.repeatMode !== 'off');
+        repeatBtn.classList.toggle('text-slate-400', state.repeatMode === 'off');
+        repeatOneBadge.classList.toggle('hidden', state.repeatMode !== 'one');
+
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function renderAll() {
+        renderFolders();
+        renderTracklist();
+        updatePlayerUI();
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      const IS_TOUCH = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      function ensureAudioContext() {
+        if (IS_TOUCH) return;   // en celulares el visualizador no toca el audio, así no se apaga en segundo plano
+        if (state.audioCtx) {
+          if (state.audioCtx.state === 'suspended') state.audioCtx.resume().catch(() => {});
+          return;
+        }
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          state.audioCtx = new AudioCtx();
+          state.analyser = state.audioCtx.createAnalyser();
+          state.analyser.fftSize = 64;
+          state.sourceNode = state.audioCtx.createMediaElementSource(audio);
+          state.sourceNode.connect(state.analyser);
+          state.analyser.connect(state.audioCtx.destination);
+        } catch (e) { state.analyser = null; }
+      }
+
+      function drawVisualizer() {
+        const ctx = visualizerCanvas.getContext('2d');
+        const w = visualizerCanvas.width;
+        const h = visualizerCanvas.height;
+        ctx.clearRect(0, 0, w, h);
+
+        const bars = 24;
+        const barW = (w - (bars - 1) * 3) / bars;
+
+        if (state.analyser && state.isPlaying) {
+          const data = new Uint8Array(state.analyser.frequencyBinCount);
+          state.analyser.getByteFrequencyData(data);
+          for (let i = 0; i < bars; i++) {
+            const val = data[i] || 0;
+            const barH = Math.max(3, (val / 255) * (h - 8));
+            const grad = ctx.createLinearGradient(0, h, 0, h - barH);
+            grad.addColorStop(0, '#ef4444');
+            grad.addColorStop(1, '#f97316');
+            ctx.fillStyle = grad;
+            ctx.fillRect(i * (barW + 3), h - barH - 2, barW, barH);
+          }
+        } else {
+          for (let i = 0; i < bars; i++) {
+            const idleH = state.isPlaying ? 6 + Math.abs(Math.sin(Date.now() / 220 + i)) * 20 : 4;
+            ctx.fillStyle = state.isPlaying ? '#f97316' : '#1e2d4f';
+            ctx.fillRect(i * (barW + 3), h - idleH - 2, barW, idleH);
+          }
+        }
+
+        state.vizRaf = requestAnimationFrame(drawVisualizer);
+      }
+
+      // Descarga automática: al escuchar una canción se guarda en el dispositivo
+      const downloading = new Set();
+      async function cacheRemoteTrackOffline(track) {
+        if (track.cachedOffline || !track.remoteUrl || track.fileId || track.enc || downloading.has(track.id)) return;
+        downloading.add(track.id);
+        try {
+          const res = await fetch(track.remoteUrl);
+          if (!res.ok) return;
+          const blob = await res.blob();
+          await saveTrackToOfflineDB(track, blob);
+          renderTracklist();
+          if (window.lucide) lucide.createIcons();
+        } catch (e) {} finally {
+          downloading.delete(track.id);
+        }
+      }
+
+      const NOT_DOWNLOADED = 'NOT_DOWNLOADED';
+      let playbackBlobUrl = null;
+      let loadToken = 0;
+
+      function usePlaybackBlob(blob) {
+        if (playbackBlobUrl) { try { URL.revokeObjectURL(playbackBlobUrl); } catch (e) {} }
+        playbackBlobUrl = URL.createObjectURL(blob);
+        return playbackBlobUrl;
+      }
+
+      // Decide de dónde sale el audio: memoria del dispositivo o Google Drive
+      async function resolvePlayable(track) {
+        if (!track.remoteUrl) return { url: track.url };          // demo o archivos locales
+        const rec = await getOfflineRecord(track.id);
+        if (rec && rec.blob && !rec.enc) {
+          track.cachedOffline = true;
+          return { url: usePlaybackBlob(rec.blob) };
+        }
+        if (!navigator.onLine) throw NOT_DOWNLOADED;
+        const blob = await downloadDriveTrack(track);
+        return { url: usePlaybackBlob(blob) };
+      }
+
+      // Trae una canción de Google Drive y la guarda en el aparato (reintenta una vez si Google falla)
+      const inFlight = new Map();
+      function downloadDriveTrack(track) {
+        if (inFlight.has(track.id)) return inFlight.get(track.id);
+        const job = (async () => {
+          const g = track.groupId ? state.lockedGroups.find(x => x.id === track.groupId) : null;
+          let r = null;
+          for (let intento = 0; intento < 2 && !r; intento++) {
+            try {
+              r = await api('audio', { fileId: track.fileId, token: g ? g.token : undefined, admin: adminSessionToken() });
+            } catch (err) {
+              if (err.offline) throw NOT_DOWNLOADED;
+              if (err.server || intento === 1) throw err;
+              await new Promise(res => setTimeout(res, 1500));
+            }
+          }
+          const blob = new Blob([fromB64(r.data)], { type: r.mime || 'audio/mpeg' });
+          await saveTrackToOfflineDB(track, blob);
+          track.cachedOffline = true;
+          return blob;
+        })();
+        inFlight.set(track.id, job);
+        job.finally(() => inFlight.delete(track.id)).catch(() => {});
+        return job;
+      }
+
+      // ---------- Descarga automática de la carpeta abierta (1, 2, 3…) ----------
+      const autoQueue = [];
+      let autoRunning = false;
+      let autoDone = 0, autoTotal = 0;
+      const downloadStatusEl = () => document.getElementById('downloadStatus');
+      function showDownloadStatus() {
+        const el = downloadStatusEl();
+        if (!el) return;
+        if (autoRunning && autoTotal) {
+          el.textContent = `Descargando canciones ${Math.min(autoDone + 1, autoTotal)} de ${autoTotal}…`;
+          el.classList.remove('hidden');
+        } else {
+          el.classList.add('hidden');
+        }
+      }
+      function autoDownloadFolder(path) {
+        if (!scriptUrl() || !navigator.onLine || !path || path === 'ALL' || path === 'FAVORITES') return;
+        const inside = t => t.remoteUrl && t.fileId && !t.cachedOffline && (t.folder === path || t.folder.startsWith(path + '/'));
+        const nuevos = state.tracks.filter(inside).filter(t => !autoQueue.includes(t));
+        if (!nuevos.length) return;
+        autoQueue.push(...nuevos);
+        autoTotal += nuevos.length;
+        if (!autoRunning) runAutoDownload();
+      }
+      async function runAutoDownload() {
+        autoRunning = true;
+        showDownloadStatus();
+        while (autoQueue.length) {
+          if (!navigator.onLine) break;
+          const t = autoQueue.shift();
+          if (!t.cachedOffline) {
+            const rec = await getOfflineRecord(t.id);
+            if (rec && rec.blob && !rec.enc) t.cachedOffline = true;
+            else {
+              try { await downloadDriveTrack(t); } catch (e) {}
+            }
+          }
+          autoDone++;
+          showDownloadStatus();
+          renderTracklist();
+          updateOfflineCounter();
+          if (window.lucide) lucide.createIcons();
+        }
+        autoRunning = false;
+        autoQueue.length = 0;
+        autoDone = 0; autoTotal = 0;
+        showDownloadStatus();
+      }
+      window.addEventListener('online', () => {
+        const f = state.activeFolder;
+        if (f && f !== 'ALL') autoDownloadFolder(f);
+      });
+
+      function notifyNotDownloaded() {
+        showToast('Esta canción aún no está descargada. Conéctate a internet una vez para escucharla y quedará guardada para oírla sin internet.', 'error');
+      }
+
+      // La lista que suena se guarda al empezar: no cambia aunque navegues a otra carpeta
+      function setQueueFor(trackId) {
+        if (state.queue && state.queue.includes(trackId)) return;
+        const list = getFilteredTracks().map(t => t.id);
+        state.queue = list.includes(trackId) ? list : [trackId];
+      }
+      function queueTracks() {
+        const ids = state.queue || [];
+        const list = ids.map(id => state.tracks.find(t => t.id === id)).filter(Boolean);
+        return list.length ? list : getFilteredTracks();
+      }
+      let autoSkips = 0;
+
+      function loadTrack(trackId, autoplay = true, auto = false) {
+        const track = state.tracks.find(t => t.id === trackId);
+        if (!track) return;
+        const token = ++loadToken;
+        setQueueFor(track.id);
+        if (!auto) autoSkips = 0;
+
+        state.currentTrackId = track.id;
+        progressRange.value = 0;
+        currentTimeLabel.textContent = '0:00';
+        durationLabel.textContent = track.duration ? formatTime(track.duration) : '0:00';
+        if (autoplay) audioStatusLabel.textContent = track.enc ? 'Descifrando...' : 'Cargando...';
+        renderTracklist();
+        updatePlayerUI();
+
+        resolvePlayable(track).then(({ url, cacheAfter }) => {
+          if (token !== loadToken) return;
+          audio.src = url;
+          audio.loop = state.repeatMode === 'one';
+          audio.load();
+          updateMediaSession(track);
+          if (autoplay) {
+            ensureAudioContext();
+            audio.play().then(() => {
+              state.isPlaying = true;
+              autoSkips = 0;
+              renderTracklist();
+              updatePlayerUI();
+              if (cacheAfter) cacheRemoteTrackOffline(track);
+              prefetchNext();
+            }).catch(err => {
+              state.isPlaying = false;
+              updatePlayerUI();
+              if (err && err.name === 'NotAllowedError') {
+                audioStatusLabel.textContent = 'Toca reproducir';
+              } else if (err && err.name !== 'AbortError') {
+                if (!navigator.onLine && !track.cachedOffline) notifyNotDownloaded();
+                else showToast('No se pudo reproducir este archivo de audio.', 'error');
+              }
+            });
+          } else {
+            state.isPlaying = false;
+            renderTracklist();
+            updatePlayerUI();
+          }
+        }).catch(err => {
+          if (token !== loadToken) return;
+          state.isPlaying = false;
+          updatePlayerUI();
+          // Si iba sonando solo (siguiente canción), no se detiene: pasa a la que sigue
+          if (auto && autoSkips < queueTracks().length) {
+            autoSkips++;
+            setTimeout(() => { if (token === loadToken) playNext(true, true); }, 800);
+            return;
+          }
+          if (err === NOT_DOWNLOADED) {
+            audioStatusLabel.textContent = 'Sin descargar';
+            if (autoplay) notifyNotDownloaded();
+          } else if (autoplay) {
+            showToast('No se pudo abrir esta canción.', 'error');
+          }
+        });
+      }
+
+      // Tiene lista la siguiente canción antes de que termine la actual
+      function prefetchNext() {
+        const list = queueTracks();
+        if (list.length < 2) return;
+        const idx = list.findIndex(t => t.id === state.currentTrackId);
+        const next = list[(idx + 1) % list.length];
+        if (next && next.fileId && !next.cachedOffline && navigator.onLine) downloadDriveTrack(next).catch(() => {});
+      }
+
+      // Controles en la pantalla bloqueada y audífonos (ayuda a que el celular no la detenga)
+      function updateMediaSession(track) {
+        if (!('mediaSession' in navigator)) return;
+        try {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: track.title,
+            artist: 'CORO MAUZI',
+            album: track.folder || '',
+            artwork: [{ src: './icono-512.png', sizes: '512x512', type: 'image/png' }]
+          });
+        } catch (e) {}
+      }
+      if ('mediaSession' in navigator) {
+        const ms = navigator.mediaSession;
+        const on = (a, h) => { try { ms.setActionHandler(a, h); } catch (e) {} };
+        on('play', () => { audio.play().catch(() => {}); });
+        on('pause', () => { audio.pause(); });
+        on('nexttrack', () => playNext(false));
+        on('previoustrack', () => playPrev());
+      }
+
+      function togglePlayPause() {
+        if (!state.currentTrackId) {
+          const list = getFilteredTracks();
+          if (list.length > 0) loadTrack(list[0].id, true);
+          return;
+        }
+        if (!audio.currentSrc) {
+          loadTrack(state.currentTrackId, true);
+          return;
+        }
+        if (audio.paused) {
+          ensureAudioContext();
+          audio.play().then(() => {
+            state.isPlaying = true;
+            renderTracklist();
+            updatePlayerUI();
+          }).catch(() => {});
+        } else {
+          audio.pause();
+          state.isPlaying = false;
+          renderTracklist();
+          updatePlayerUI();
+        }
+      }
+
+      function playNext(fromEnded = false, auto = fromEnded) {
+        // "Repetir una" (respaldo por si el navegador no usa la repetición propia)
+        if (fromEnded && state.repeatMode === 'one' && audio.currentSrc && autoSkips === 0) {
+          audio.currentTime = 0;
+          audio.play().catch(() => {});
+          return;
+        }
+        let list = queueTracks();
+        if (!navigator.onLine) {
+          const playable = list.filter(t => !t.remoteUrl || t.cachedOffline || t.id === state.currentTrackId);
+          if (playable.length > 0) list = playable;
+        }
+        if (list.length === 0) return;
+
+        if (state.shuffle) {
+          const pool = list.length > 1 ? list.filter(t => t.id !== state.currentTrackId) : list;
+          loadTrack(pool[Math.floor(Math.random() * pool.length)].id, true, auto);
+          return;
+        }
+
+        const idx = list.findIndex(t => t.id === state.currentTrackId);
+        const target = idx === -1 ? list[0]
+          : (idx + 1 < list.length ? list[idx + 1]
+          : ((state.repeatMode !== 'off' || !fromEnded) ? list[0] : null));
+        // Una sola canción con "repetir lista": vuelve a empezar sin recargar
+        if (target && target.id === state.currentTrackId && audio.currentSrc && autoSkips === 0) {
+          audio.currentTime = 0;
+          audio.play().catch(() => {});
+        } else if (target) loadTrack(target.id, true, auto);
+        else {
+          state.isPlaying = false;
+          renderTracklist();
+          updatePlayerUI();
+        }
+      }
+
+      function playPrev() {
+        if (audio.currentTime > 3) {
+          audio.currentTime = 0;
+          return;
+        }
+        const list = getFilteredTracks();
+        if (list.length === 0) return;
+        const idx = list.findIndex(t => t.id === state.currentTrackId);
+        loadTrack(list[idx <= 0 ? list.length - 1 : idx - 1].id, true);
+      }
+
+      function toggleFavorite(trackId) {
+        if (!trackId) return;
+        if (state.favorites.has(trackId)) state.favorites.delete(trackId);
+        else state.favorites.add(trackId);
+        saveFavorites();
+        renderAll();
+      }
+
+      function closeSidebar() {
+        sidebar.classList.add('-translate-x-full');
+        sidebarBackdrop.classList.add('hidden');
+      }
+
+      // Event Listeners
+      folderListEl.addEventListener('click', e => {
+        const toggleBtn = e.target.closest('.toggle-folder-btn');
+        if (toggleBtn) {
+          const path = toggleBtn.dataset.toggleFolder;
+          if (state.expandedFolders.has(path)) state.expandedFolders.delete(path);
+          else state.expandedFolders.add(path);
+          renderFolders();
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+        const btn = e.target.closest('.folder-btn');
+        if (!btn) return;
+        const targetFolder = btn.dataset.folderId;
+        if (isFolderCurrentlyLocked(targetFolder)) {
+          openFolderUnlockModal(targetFolder);
+          return;
+        }
+        closeSidebar();
+        navigateTo(targetFolder === 'ALL' ? rootFolder() : targetFolder);
+      });
+
+      trackListEl.addEventListener('click', e => {
+        const favBtn = e.target.closest('.fav-btn');
+        if (favBtn) {
+          e.stopPropagation();
+          toggleFavorite(favBtn.dataset.favId);
+          return;
+        }
+        const folderCard = e.target.closest('[data-open-folder]');
+        if (folderCard) {
+          const f = folderCard.dataset.openFolder;
+          if (isFolderCurrentlyLocked(f)) { openFolderUnlockModal(f); return; }
+          navigateTo(f);
+          return;
+        }
+        const row = e.target.closest('.track-row');
+        if (!row) return;
+        const id = row.dataset.trackId;
+        if (id === state.currentTrackId) togglePlayPause();
+        else loadTrack(id, true);
+      });
+
+      folderBackBtn.addEventListener('click', () => {
+        if (navGuard) history.back();
+        else goUp();
+      });
+      nowPlayingFavBtn.addEventListener('click', () => toggleFavorite(state.currentTrackId));
+      playPauseBtn.addEventListener('click', togglePlayPause);
+      nextBtn.addEventListener('click', () => playNext(false));
+      prevBtn.addEventListener('click', playPrev);
+
+      shuffleBtn.addEventListener('click', () => {
+        state.shuffle = !state.shuffle;
+        updatePlayerUI();
+      });
+
+      repeatBtn.addEventListener('click', () => {
+        const order = ['off', 'all', 'one'];
+        state.repeatMode = order[(order.indexOf(state.repeatMode) + 1) % order.length];
+        audio.loop = state.repeatMode === 'one';   // "repetir una" lo hace el propio reproductor: no se corta
+        updatePlayerUI();
+      });
+
+      playAllBtn.addEventListener('click', () => {
+        const list = getFilteredTracks();
+        if (list.length > 0) {
+          state.shuffle = false;
+          state.queue = list.map(t => t.id);
+          loadTrack(list[0].id, true);
+        }
+      });
+
+      shuffleAllBtn.addEventListener('click', () => {
+        const list = getFilteredTracks();
+        if (list.length > 0) {
+          state.shuffle = true;
+          state.queue = list.map(t => t.id);
+          loadTrack(list[Math.floor(Math.random() * list.length)].id, true);
+        }
+      });
+
+      audio.addEventListener('loadedmetadata', () => {
+        const current = state.tracks.find(t => t.id === state.currentTrackId);
+        if (current && Number.isFinite(audio.duration)) {
+          current.duration = audio.duration;
+          durationLabel.textContent = formatTime(audio.duration);
+          renderTracklist();
+          if (window.lucide) lucide.createIcons();
+        }
+      });
+
+      audio.addEventListener('timeupdate', () => {
+        if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+        progressRange.value = (audio.currentTime / audio.duration) * 100;
+        currentTimeLabel.textContent = formatTime(audio.currentTime);
+      });
+
+      audio.addEventListener('ended', () => playNext(true));
+      audio.addEventListener('play', () => { if (!state.isPlaying) { state.isPlaying = true; renderTracklist(); updatePlayerUI(); } });
+      audio.addEventListener('pause', () => { if (state.isPlaying && !audio.ended) { state.isPlaying = false; renderTracklist(); updatePlayerUI(); } });
+      // Cada vez que suena una canción de internet, se descarga sola al dispositivo
+      audio.addEventListener('playing', () => {
+        const t = state.tracks.find(x => x.id === state.currentTrackId);
+        if (t && navigator.onLine) cacheRemoteTrackOffline(t);
+      });
+      audio.addEventListener('error', () => {
+        const t = state.tracks.find(x => x.id === state.currentTrackId);
+        if (!t || !t.remoteUrl || !audio.currentSrc || audio.currentSrc.startsWith('blob:')) return;
+        state.isPlaying = false;
+        updatePlayerUI();
+        if (!t.cachedOffline) notifyNotDownloaded();
+      });
+      window.addEventListener('offline', () => showToast('Sin internet: puedes escuchar las canciones ya descargadas (punto naranja).', 'info'));
+      window.addEventListener('online', () => showToast('Conectado de nuevo.', 'success'));
+
+      progressRange.addEventListener('input', () => {
+        if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+        audio.currentTime = (Number(progressRange.value) / 100) * audio.duration;
+      });
+
+      audio.volume = Number(volumeRange.value);
+      volumeRange.addEventListener('input', () => {
+        audio.volume = Number(volumeRange.value);
+        audio.muted = audio.volume === 0;
+        showMuteIcon(audio.muted);
+        if (window.lucide) lucide.createIcons();
+      });
+
+      muteBtn.addEventListener('click', () => {
+        audio.muted = !audio.muted;
+        showMuteIcon(audio.muted);
+        if (window.lucide) lucide.createIcons();
+      });
+
+      function handleSearch(val) {
+        state.searchQuery = val;
+        searchInputEl.value = val;
+        mobileSearchInputEl.value = val;
+        renderTracklist();
+        if (window.lucide) lucide.createIcons();
+      }
+      searchInputEl.addEventListener('input', e => handleSearch(e.target.value));
+      mobileSearchInputEl.addEventListener('input', e => handleSearch(e.target.value));
+
+      folderInputEl.addEventListener('change', e => {
+        if (e.target.files.length) handleLocalFiles(e.target.files);
+        e.target.value = '';
+      });
+      filesInputEl.addEventListener('change', e => {
+        if (e.target.files.length) handleLocalFiles(e.target.files);
+        e.target.value = '';
+      });
+
+      let dragCounter = 0;
+      window.addEventListener('dragenter', e => {
+        e.preventDefault();
+        dragCounter++;
+        dropOverlay.classList.remove('hidden');
+        dropOverlay.classList.add('flex');
+      });
+      window.addEventListener('dragleave', e => {
+        e.preventDefault();
+        dragCounter--;
+        if (dragCounter <= 0) {
+          dragCounter = 0;
+          dropOverlay.classList.add('hidden');
+          dropOverlay.classList.remove('flex');
+        }
+      });
+      window.addEventListener('dragover', e => e.preventDefault());
+      window.addEventListener('drop', e => {
+        e.preventDefault();
+        dragCounter = 0;
+        dropOverlay.classList.add('hidden');
+        dropOverlay.classList.remove('flex');
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+          handleLocalFiles(e.dataTransfer.files);
+        }
+      });
+
+      mobileMenuBtn.addEventListener('click', () => {
+        sidebar.classList.remove('-translate-x-full');
+        sidebarBackdrop.classList.remove('hidden');
+      });
+      closeSidebarBtn.addEventListener('click', closeSidebar);
+      sidebarBackdrop.addEventListener('click', closeSidebar);
+
+      // ===================== Panel de Administrador (claves y enlaces; música en Google Drive) =====================
+      const ghRepoLabel = document.getElementById('ghRepoLabel');
+      const upOpenBtn = document.getElementById('upOpenBtn');
+      const adminRefreshBtn = document.getElementById('adminRefreshBtn');
+      const upBox = document.getElementById('upBox');
+      const upFiles = document.getElementById('upFiles');
+      const upDir = document.getElementById('upDir');
+      const upSummary = document.getElementById('upSummary');
+      const upDest = document.getElementById('upDest');
+      const upNewFolder = document.getElementById('upNewFolder');
+      const upGoBtn = document.getElementById('upGoBtn');
+      const upCancelBtn = document.getElementById('upCancelBtn');
+
+      const MAX_FILE = 30 * 1024 * 1024;   // límite de Google por canción
+      const admin = {
+        token: null,       // sesión de admin (la da tu Apps Script)
+        carpetas: [],      // { id, path, candado: { id, clave } | null }
+        canciones: [],
+        editing: null,
+        pending: [],       // { file, sub }
+        busy: false
+      };
+      function adminSessionToken() { return admin.token || undefined; }
+
+      function siteBaseUrl() {
+        const loc = window.location;
+        if (loc.protocol.startsWith('http') && loc.hostname !== 'localhost' && loc.hostname !== '127.0.0.1') {
+          return loc.origin + loc.pathname.replace(/index\.html$/, '');
+        }
+        const cfg = (window.FOLDERBEATS_CONFIG || {}).siteUrl || '';
+        return cfg.endsWith('/') ? cfg : cfg + '/';
+      }
+      function linkFor(id) { return `${siteBaseUrl()}?carpeta=${id}`; }
+
+      function log(msg) {
+        adminLog.classList.remove('hidden');
+        adminLog.textContent += msg + '\n';
+        adminLog.scrollTop = adminLog.scrollHeight;
+      }
+      function setProgress(done, total) {
+        adminProgressWrap.classList.remove('hidden');
+        adminProgressBar.style.width = total ? `${Math.round((done / total) * 100)}%` : '0%';
+      }
+      function setBusy(b) {
+        admin.busy = b;
+        [upOpenBtn, adminRefreshBtn, upGoBtn].forEach(el => { el.disabled = b; el.classList.toggle('opacity-50', b); });
+        adminFolderList.querySelectorAll('button,input').forEach(el => { el.disabled = b; });
+      }
+
+      function openAdmin() {
+        adminModal.classList.remove('hidden');
+        adminModal.classList.add('flex');
+        if (!admin.token) setTimeout(() => adminPwdInput.focus(), 50);
+      }
+      function closeAdmin() {
+        if (admin.busy) { showToast('Espera a que termine.', 'info'); return; }
+        adminModal.classList.add('hidden');
+        adminModal.classList.remove('flex');
+      }
+      function adminLogout() {
+        if (admin.busy) return;
+        Object.assign(admin, { token: null, carpetas: [], canciones: [], editing: null, pending: [] });
+        adminWork.classList.add('hidden');
+        adminLogoutBtn.classList.add('hidden');
+        adminLoginForm.classList.remove('hidden');
+        adminLog.textContent = '';
+        adminLog.classList.add('hidden');
+        adminProgressWrap.classList.add('hidden');
+        tryAutoLoadHostedMusic();   // vuelve a la vista pública
+      }
+      openAdminBtn.addEventListener('click', openAdmin);
+      closeAdminBtn.addEventListener('click', closeAdmin);
+      adminLogoutBtn.addEventListener('click', adminLogout);
+      adminModal.addEventListener('click', e => { if (e.target === adminModal) closeAdmin(); });
+
+      const inFolder = (f, folder) => f === folder || f.startsWith(folder + '/');
+      function candadoDe(path) { return admin.carpetas.find(c => c.candado && inFolder(path, c.path)) || null; }
+      function countIn(path) { return admin.canciones.filter(c => inFolder(c.folder, path)).length; }
+
+      // Trae de tu Apps Script todas las carpetas y canciones (también las que tienen clave)
+      async function loadEstado(refrescar) {
+        const r = await api('admin_estado', { admin: admin.token, refrescar: !!refrescar });
+        admin.carpetas = r.carpetas.sort((a, b) => a.path.localeCompare(b.path));
+        admin.canciones = r.canciones;
+        ghRepoLabel.textContent = `Conectado a tu Google Drive: ${r.raiz}`;
+        renderAdminFolders();
+        // El admin ve y escucha todo en el reproductor
+        state.lockedGroups = admin.carpetas.filter(c => c.candado).map(c => ({ id: c.candado.id, nombre: c.path, visible: true, unlocked: true, token: r.tokens[c.candado.id] }));
+        const groupOfPath = p => state.lockedGroups.find(g => inFolder(p, g.nombre));
+        setDriveTracks([], 'Admin: toda tu música');
+        state.tracks = r.canciones.map(c => driveTrack(c, (groupOfPath(c.folder) || {}).id));
+        state.tracks.forEach(t => { const top = t.folder.split('/')[0]; if (top) state.expandedFolders.add(top); });
+        renderAll();
+        markCachedTracks();
+      }
+
+      function renderAdminFolders() {
+        if (!admin.carpetas.length) {
+          adminFolderList.innerHTML = '<p class="text-xs text-slate-500">Tu carpeta MAUZI MÚSICA de Google Drive está vacía. Crea subcarpetas y sube canciones ahí (o usa «Subir música»), luego toca «Actualizar».</p>';
+        } else {
+          adminFolderList.innerHTML = admin.carpetas.map(c => {
+            const depth = c.path.split('/').length - 1;
+            const name = c.path.split('/').pop();
+            const lockOwner = candadoDe(c.path);
+            const isRoot = Boolean(c.candado);
+            const inside = Boolean(lockOwner && !isRoot);
+            const hasLockedChild = admin.carpetas.some(x => x.candado && x.path.startsWith(c.path + '/'));
+            const editing = admin.editing === c.id;
+            let actions = '';
+            if (inside) actions = `<span class="text-[11px] text-orange-300/80">Dentro de «${escapeHtml(lockOwner.path)}»</span>`;
+            else if (isRoot) actions = `
+                <button type="button" data-act="edit" data-id="${c.id}" class="px-2 py-1 rounded-lg bg-abyss-800 border border-blue-500/30 text-[11px] text-white">Cambiar clave</button>
+                <button type="button" data-act="unlock" data-id="${c.id}" class="px-2 py-1 rounded-lg bg-abyss-800 border border-red-500/30 text-[11px] text-red-200">Quitar clave</button>`;
+            else if (hasLockedChild) actions = `<span class="text-[11px] text-slate-500">Tiene subcarpetas con clave</span>`;
+            else actions = `<button type="button" data-act="edit" data-id="${c.id}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gradient-to-r from-orange-500 to-red-600 text-[11px] font-semibold text-white"><i data-lucide="lock" class="w-3 h-3"></i>Poner contraseña</button>`;
+            const link = isRoot ? linkFor(c.candado.id) : '';
+            return `
+              <div class="rounded-xl border ${isRoot ? 'border-orange-500/40' : 'border-blue-500/15'} bg-abyss-850/60 px-3 py-2 space-y-2" style="margin-left:${Math.min(depth, 4) * 12}px">
+                <div class="flex flex-wrap items-center gap-2">
+                  <i data-lucide="${lockOwner ? 'lock' : 'folder'}" class="w-4 h-4 shrink-0 ${lockOwner ? 'text-orange-400' : 'text-blue-400/80'}"></i>
+                  <span class="text-sm text-white truncate flex-1 min-w-[100px]">${escapeHtml(name)} <span class="text-[11px] text-slate-500">(${countIn(c.path)})</span></span>
+                  ${actions}
+                </div>
+                ${isRoot ? `
+                  <div class="text-[11px] text-slate-300">Clave: <b class="text-orange-300 select-all">${escapeHtml(c.candado.clave)}</b></div>
+                  <div class="flex items-center gap-2">
+                    <input type="text" readonly value="${escapeHtml(link)}" class="flex-1 min-w-0 bg-abyss-950 border border-blue-500/20 rounded-lg px-2 py-1 text-[11px] text-blue-200" />
+                    <button type="button" data-act="copy" data-link="${escapeHtml(link)}" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gradient-to-r from-orange-500 to-red-600 text-white text-[11px] font-semibold"><i data-lucide="copy" class="w-3 h-3"></i>Copiar enlace</button>
+                  </div>` : ''}
+                ${editing ? `
+                  <div class="flex items-center gap-2">
+                    <input type="text" data-pwd-for="${c.id}" placeholder="Clave (ej. 12345)" class="flex-1 min-w-0 bg-abyss-900 border border-orange-500/40 rounded-lg px-2.5 py-1.5 text-sm text-white focus:outline-none focus:border-orange-500" />
+                    <button type="button" data-act="save" data-id="${c.id}" class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-red-600 text-white text-xs font-semibold">Guardar</button>
+                    <button type="button" data-act="cancel" class="px-2 py-1.5 rounded-lg bg-abyss-800 border border-blue-500/30 text-slate-200 text-xs">✕</button>
+                  </div>` : ''}
+              </div>`;
+          }).join('');
+        }
+        const prev = upDest.value;
+        upDest.innerHTML = `<option value="__nueva__">➕ Carpeta nueva…</option>` +
+          admin.carpetas.map(c => `<option value="${escapeHtml(c.path)}">${escapeHtml(c.path)}${candadoDe(c.path) ? ' 🔒' : ''}</option>`).join('');
+        if (prev && Array.from(upDest.options).some(o => o.value === prev)) upDest.value = prev;
+        upNewFolder.classList.toggle('hidden', upDest.value !== '__nueva__');
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function copyText(text) {
+        const done = () => showToast('Enlace copiado. Compártelo junto con su clave.', 'success');
+        const fallback = () => {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand('copy'); done(); } catch (e) {}
+          ta.remove();
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(fallback);
+        else fallback();
+      }
+
+      async function runTask(label, fn) {
+        if (admin.busy) return;
+        setBusy(true);
+        adminLog.textContent = '';
+        log(label);
+        try {
+          await fn();
+        } catch (err) {
+          log(`ERROR: ${err && err.message ? err.message : err}`);
+          if (err && err.admin) { showToast('Vuelve a entrar como admin.', 'error'); adminLogout(); }
+          else showToast(err && err.offline ? 'Sin internet.' : 'No se pudo. Revisa el mensaje en Admin.', 'error');
+        } finally {
+          setBusy(false);
+          adminProgressWrap.classList.add('hidden');
+        }
+      }
+
+      // ---------- Eventos ----------
+      adminLoginForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        adminLoginBtn.disabled = true;
+        adminLoginBtn.textContent = 'Comprobando...';
+        adminLoginError.classList.add('hidden');
+        try {
+          const r = await api('admin_login', { clave: adminPwdInput.value });
+          admin.token = r.token;
+          adminPwdInput.value = '';
+          adminLoginForm.classList.add('hidden');
+          adminWork.classList.remove('hidden');
+          adminLogoutBtn.classList.remove('hidden');
+          await runTask('Leyendo tu Google Drive...', async () => {
+            await loadEstado(false);
+            adminLog.textContent = '';
+            adminLog.classList.add('hidden');
+          });
+        } catch (err) {
+          if (err.server && /Contraseña/.test(err.message)) adminLoginError.classList.remove('hidden');
+          else showToast(err.offline ? 'Necesitas internet para entrar a Admin.' : err.message, 'error');
+        } finally {
+          adminLoginBtn.disabled = false;
+          adminLoginBtn.textContent = 'Entrar';
+        }
+      });
+
+      adminRefreshBtn.addEventListener('click', () => runTask('Leyendo tu Google Drive...', async () => {
+        await loadEstado(true);
+        log('✔ Lista actualizada.');
+      }));
+
+      adminFolderList.addEventListener('click', async e => {
+        const btn = e.target.closest('[data-act]');
+        if (!btn || admin.busy) return;
+        const act = btn.dataset.act;
+        const id = btn.dataset.id;
+        const carpeta = admin.carpetas.find(c => c.id === id);
+        if (act === 'copy') { copyText(btn.dataset.link); return; }
+        if (act === 'edit') {
+          admin.editing = id;
+          renderAdminFolders();
+          const inp = adminFolderList.querySelector(`[data-pwd-for="${CSS.escape(id)}"]`);
+          if (inp) inp.focus();
+          return;
+        }
+        if (act === 'cancel') { admin.editing = null; renderAdminFolders(); return; }
+        if (act === 'save') {
+          const inp = adminFolderList.querySelector(`[data-pwd-for="${CSS.escape(id)}"]`);
+          const clave = (inp && inp.value || '').trim();
+          if (clave.length < 4) { showToast('La clave debe tener al menos 4 caracteres.', 'error'); return; }
+          admin.editing = null;
+          await runTask(`Guardando la clave de «${carpeta.path}»...`, async () => {
+            await api('admin_clave', { admin: admin.token, carpetaId: id, clave });
+            await loadEstado(false);
+            log('✔ Listo. Toca «Copiar enlace» y compártelo con su clave.');
+            showToast('Clave guardada.', 'success');
+          });
+          return;
+        }
+        if (act === 'unlock') {
+          if (!window.confirm(`¿Quitar la clave de «${carpeta.path}»? Quedará libre para todos y su enlace dejará de funcionar.`)) return;
+          await runTask(`Quitando la clave de «${carpeta.path}»...`, async () => {
+            await api('admin_quitar', { admin: admin.token, carpetaId: id });
+            await loadEstado(false);
+            log('✔ La carpeta ahora es libre.');
+          });
+        }
+      });
+      adminFolderList.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && e.target.matches('[data-pwd-for]')) {
+          const b = adminFolderList.querySelector(`[data-act="save"][data-id="${CSS.escape(e.target.dataset.pwdFor)}"]`);
+          if (b) b.click();
+        }
+      });
+
+      // ---------- Subir música a Google Drive desde la app ----------
+      function updateUpSummary() {
+        const n = admin.pending.length;
+        const mb = admin.pending.reduce((s, it) => s + it.file.size, 0) / (1024 * 1024);
+        upSummary.textContent = n ? `${n} canción(es) elegida(s) — ${mb.toFixed(1)} MB` : 'Nada elegido.';
+      }
+      upOpenBtn.addEventListener('click', () => { upBox.classList.toggle('hidden'); renderAdminFolders(); });
+      upCancelBtn.addEventListener('click', () => { admin.pending = []; updateUpSummary(); upBox.classList.add('hidden'); });
+      upDest.addEventListener('change', () => upNewFolder.classList.toggle('hidden', upDest.value !== '__nueva__'));
+      upFiles.addEventListener('change', () => {
+        admin.pending = Array.from(upFiles.files).filter(f => isAudioFile(f.name)).map(file => ({ file, sub: '' }));
+        upFiles.value = '';
+        updateUpSummary();
+      });
+      upDir.addEventListener('change', () => {
+        const files = Array.from(upDir.files).filter(f => isAudioFile(f.name));
+        let top = '';
+        admin.pending = files.map(file => {
+          const parts = (file.webkitRelativePath || file.name).split('/');
+          if (parts.length > 1) top = parts[0];
+          return { file, sub: parts.slice(1, -1).join('/') };
+        });
+        upDir.value = '';
+        if (top && upDest.value === '__nueva__' && !upNewFolder.value.trim()) upNewFolder.value = top;
+        updateUpSummary();
+      });
+      upGoBtn.addEventListener('click', async () => {
+        if (!admin.pending.length) { showToast('Primero elige canciones o una carpeta.', 'error'); return; }
+        let dest = upDest.value === '__nueva__' ? upNewFolder.value : upDest.value;
+        dest = (dest || '').replace(/\\/g, '/').split('/').map(x => x.trim()).filter(x => x && x !== '.' && x !== '..').join('/');
+        if (!dest) { showToast('Escribe el nombre de la carpeta.', 'error'); return; }
+        const items = admin.pending;
+        await runTask(`Subiendo ${items.length} canción(es) a «${dest}»...`, async () => {
+          let i = 0;
+          let subidas = 0;
+          for (const it of items) {
+            const carpeta = [dest, it.sub].filter(Boolean).join('/');
+            if (it.file.size > MAX_FILE) { log(`Saltada (pesa más de 30 MB): ${it.file.name}`); setProgress(++i, items.length); continue; }
+            const data = toB64(new Uint8Array(await it.file.arrayBuffer()));
+            await api('admin_subir', { admin: admin.token, carpeta, nombre: it.file.name, mime: it.file.type || '', data });
+            subidas++;
+            log(`Subida: ${carpeta}/${it.file.name}`);
+            setProgress(++i, items.length);
+          }
+          admin.pending = [];
+          upNewFolder.value = '';
+          updateUpSummary();
+          upBox.classList.add('hidden');
+          await loadEstado(true);
+          log(`✔ ${subidas} canción(es) en tu Google Drive.`);
+          showToast('Música subida.', 'success');
+        });
+      });
+
+      // Admin oculto: 3 toques seguidos sobre "Mauzi" (1 o 2 toques no hacen nada)
+      document.querySelectorAll('[data-tap-admin]').forEach(el => {
+        let taps = 0, timer = null;
+        el.addEventListener('click', () => {
+          taps++;
+          clearTimeout(timer);
+          if (taps >= 3) { taps = 0; openAdmin(); return; }
+          timer = setTimeout(() => { taps = 0; }, 700);
+        });
+      });
+
+      // App de admin: el panel se abre solo
+      setTimeout(openAdmin, 600);
+
+      // ===================== Botón Instalar =====================
+      const installBtn = document.getElementById('installBtn');
+      let deferredInstall = null;
+      const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (!IS_STANDALONE && window.location.protocol.startsWith('http')) installBtn.classList.remove('hidden');
+      window.addEventListener('beforeinstallprompt', e => {
+        e.preventDefault();
+        deferredInstall = e;
+        if (!IS_STANDALONE) installBtn.classList.remove('hidden');
+      });
+      window.addEventListener('appinstalled', () => {
+        deferredInstall = null;
+        installBtn.classList.add('hidden');
+        showToast('¡Instalada! Ya la tienes en tu pantalla de inicio.', 'success');
+      });
+      installBtn.addEventListener('click', async () => {
+        if (deferredInstall) {
+          deferredInstall.prompt();
+          try { await deferredInstall.userChoice; } catch (e) {}
+          deferredInstall = null;
+          return;
+        }
+        if (isIOS) showToast('En iPhone: abre en Safari, toca Compartir (cuadro con flecha ↑) y luego "Agregar a inicio".', 'info');
+        else showToast('Abre el menú del navegador (⋮) y elige "Instalar app" o "Agregar a pantalla principal".', 'info');
+      });
+
+      window.addEventListener('keydown', e => {
+        if (e.code === 'Space' && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
+          e.preventDefault();
+          togglePlayPause();
+        }
+      });
+
+      (async function init() {
+        drawVisualizer();
+        // Interfaz disponible sin internet (service worker)
+        if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+          navigator.serviceWorker.register('./sw.js').catch(() => {});
+        }
+        // Pide al navegador que no borre las canciones guardadas
+        try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+        await openOfflineDB();
+
+        if (LINK_ID) {
+          // Modo enlace de carpeta: ocultar lo que no es para este usuario
+          ['openAdminBtn'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
+          [folderInputEl, filesInputEl].forEach(el => { if (el && el.parentElement) el.parentElement.classList.add('hidden'); });
+        }
+        const loadedHosted = await tryAutoLoadHostedMusic();
+        if (!loadedHosted && LINK_ID) {
+          renderAll();
+          showToast('No se pudo abrir la carpeta. Conéctate a internet una vez.', 'error');
+          return;
+        }
+        if (!loadedHosted && !scriptUrl()) {
+          showToast('Falta conectar Google Drive (dirección del script).', 'info');
+        }
+        if (!loadedHosted) {
+          const cached = (await loadOfflineTracksFromDB()).filter(item => !item.enc);
+          if (cached.length > 0) {
+            state.tracks = cached.map(item => {
+              const url = URL.createObjectURL(item.blob);
+              state.objectUrls.push(url);
+              const top = (item.folder || '').split('/')[0];
+              if (top) state.expandedFolders.add(top);
+              return {
+                id: item.id,
+                title: item.title,
+                folder: item.folder,
+                url,
+                duration: item.duration,
+                isLocal: true,
+                isDemo: false,
+                cachedOffline: true,
+                relPath: item.relPath
+              };
+            });
+            state.sourceLabel = `Offline guardado (${cached.length})`;
+            state.activeFolder = 'ALL';
+            updateOfflineCounter();
+            renderAll();
+            const visible = getFilteredTracks();
+            if (visible.length > 0) loadTrack(visible[0].id, false);
+          } else {
+            loadDemoLibrary();
+          }
+        }
+      })();
+    })();
+  </script>
+</body>
+</html>
