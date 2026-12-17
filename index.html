@@ -488,7 +488,7 @@
         currentTrackId: null,
         isPlaying: false,
         shuffle: false,
-        repeatMode: 'off',    // 'off' | 'all' | 'one'
+        repeatMode: 'one',    // empieza en "Repetir una" ('off' | 'all' | 'one')
         favorites: new Set(),
         sourceLabel: 'Demo integrada',
         audioCtx: null,
@@ -515,6 +515,7 @@
         keepAlive.loop = true;
         keepAlive.setAttribute('playsinline', '');
       })();
+      audio.loop = true;   // "Repetir una" activo desde el inicio
       let transitioning = false;
       function keepAliveOn() { keepAlive.play().catch(() => {}); }
       function keepAliveOff() { if (!transitioning) keepAlive.pause(); }
@@ -1947,7 +1948,7 @@
       });
 
       repeatBtn.addEventListener('click', () => {
-        const order = ['off', 'all', 'one'];
+        const order = ['one', 'all', 'off'];   // Repetir una → Repetir lista → No repetir
         state.repeatMode = order[(order.indexOf(state.repeatMode) + 1) % order.length];
         audio.loop = state.repeatMode === 'one';   // "repetir una" lo hace el propio reproductor: no se corta
         clearNextReady();
