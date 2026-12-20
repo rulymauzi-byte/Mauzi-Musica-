@@ -413,7 +413,7 @@
           <div class="flex flex-wrap gap-2">
             <button id="upOpenBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 text-white font-semibold text-sm"><i data-lucide="upload" class="w-4 h-4"></i>Subir música</button>
             <button id="adminRefreshBtn" type="button" class="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-abyss-800 border border-blue-500/30 text-white text-sm"><i data-lucide="refresh-cw" class="w-4 h-4 text-orange-400"></i>Actualizar</button>
-            <button id="adminLightenBtn" type="button" class="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-abyss-800 border border-orange-500/40 text-white text-sm"><i data-lucide="feather" class="w-4 h-4 text-orange-400"></i>Aligerar canciones pesadas</button>
+            <button id="adminLightenBtn" type="button" class="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-abyss-800 border border-orange-500/40 text-white text-sm"><i data-lucide="feather" class="w-4 h-4 text-orange-400"></i>Crear descargas livianas</button>
           </div>
 
           <!-- Subir música -->
@@ -683,16 +683,29 @@
         return Boolean(g && !g.unlocked);
       }
 
+      // Las copias livianas se llaman "<canción>.ligera.mp3" y están junto a la original:
+      // no se muestran, pero se usan para descargar rápido (la original queda en Drive con toda su calidad)
+      const LIGERA = '.ligera';
+      function separarLigeras(canciones) {
+        const ligeras = {};
+        const normales = [];
+        (canciones || []).forEach(c => {
+          if (c.title && c.title.endsWith(LIGERA)) ligeras[(c.folder || 'General') + '|' + c.title.slice(0, -LIGERA.length)] = c.id;
+          else normales.push(c);
+        });
+        normales.forEach(c => { c.lightId = ligeras[(c.folder || 'General') + '|' + c.title] || null; });
+        return normales;
+      }
       function driveTrack(c, groupId) {
         return {
-          id: `d-${c.id}`, fileId: c.id, title: c.title, folder: c.folder || 'General',
+          id: `d-${c.id}`, fileId: c.id, lightId: c.lightId || null, title: c.title, folder: c.folder || 'General',
           url: null, remoteUrl: 'drive', groupId: groupId || null,
           duration: null, isLocal: false, isDemo: false, cachedOffline: false, relPath: ''
         };
       }
       function setDriveTracks(canciones, label) {
         revokeObjectUrls();
-        state.tracks = (canciones || []).map(c => driveTrack(c, null));
+        state.tracks = separarLigeras(canciones).map(c => driveTrack(c, null));
         state.tracks.forEach(t => { const top = t.folder.split('/')[0]; if (top) state.expandedFolders.add(top); });
         state.sourceLabel = label;
         state.activeFolder = 'ALL';
@@ -703,8 +716,10 @@
       }
       function addGroupTracks(group, canciones) {
         group.unlocked = true;
-        (canciones || []).forEach(c => {
-          if (!state.tracks.some(t => t.id === `d-${c.id}`)) state.tracks.push(driveTrack(c, group.id));
+        separarLigeras(canciones).forEach(c => {
+          const ya = state.tracks.find(t => t.id === `d-${c.id}`);
+          if (ya) { ya.lightId = c.lightId || null; return; }
+          state.tracks.push(driveTrack(c, group.id));
         });
         const top = (group.nombre || '').split('/')[0];
         if (top) state.expandedFolders.add(top);
@@ -724,6 +739,7 @@
       function openFolderUnlockModal(folderPath) {
         const g = findGroupForFolder(folderPath) || (LINK_ID ? state.lockedGroups[0] : null);
         if (!g || g.unlocked) return;
+        if (loadPases()[g.id]) { showToast('Cargando tu carpeta…', 'info'); return; }   // ya puso la clave antes
         state.pendingUnlockFolder = g.id;
         unlockFolderNameLabel.textContent = g.nombre || 'Carpeta protegida';
         lockErrorMsg.classList.add('hidden');
@@ -1056,6 +1072,34 @@
           if (cached) g.nombre = cached.nombre;
           setDriveTracks([], 'Mi carpeta');
           const pase = loadPases()[LINK_ID];
+          if (pase && cached) {
+            // Ya puso la clave en este aparato: se abre AL INSTANTE con lo guardado,
+            // y se actualiza con Google por detrás (sin pedir nada)
+            g.token = pase;
+            addGroupTracks(g, cached.canciones);
+            state.sourceLabel = g.nombre || 'Mi carpeta';
+            state.activeFolder = g.nombre;
+            renderAll();
+            const actualizar = async (intento = 0) => {
+              try {
+                await openGroup(g, { token: pase });
+                renderAll();
+              } catch (err) {
+                if (err.server && err.clave) {          // solo si TÚ cambiaste la clave
+                  dropPase(LINK_ID);
+                  state.tracks = state.tracks.filter(t => t.groupId !== g.id);
+                  g.unlocked = false;
+                  state.activeFolder = 'ALL';
+                  renderAll();
+                  openFolderUnlockModal(g.nombre);
+                  return;
+                }
+                setTimeout(() => actualizar(intento + 1), Math.min(30000, 5000 * (intento + 1)));
+              }
+            };
+            actualizar();
+            return true;
+          }
           if (pase) {
             // Ya puso la clave en este aparato: se abre directo. Si Google tarda, se reintenta solo.
             let ok = false, lastErr = null;
@@ -1535,7 +1579,7 @@
           let r = null;
           for (let intento = 0; intento < 2 && !r; intento++) {
             try {
-              r = await api('audio', { fileId: track.fileId, token: g ? g.token : undefined, admin: adminSessionToken() });
+              r = await api('audio', { fileId: track.lightId || track.fileId, token: g ? g.token : undefined, admin: adminSessionToken() });
             } catch (err) {
               if (err.offline) throw NOT_DOWNLOADED;
               if (err.server || intento === 1) throw err;
@@ -2168,7 +2212,7 @@
 
       const inFolder = (f, folder) => f === folder || f.startsWith(folder + '/');
       function candadoDe(path) { return admin.carpetas.find(c => c.candado && inFolder(path, c.path)) || null; }
-      function countIn(path) { return admin.canciones.filter(c => inFolder(c.folder, path)).length; }
+      function countIn(path) { return admin.canciones.filter(c => inFolder(c.folder, path) && !c.title.endsWith(LIGERA)).length; }
 
       // Trae de tu Apps Script todas las carpetas y canciones (también las que tienen clave)
       async function loadEstado(refrescar) {
@@ -2181,7 +2225,7 @@
         state.lockedGroups = admin.carpetas.filter(c => c.candado).map(c => ({ id: c.candado.id, nombre: c.path, visible: true, unlocked: true, token: r.tokens[c.candado.id] }));
         const groupOfPath = p => state.lockedGroups.find(g => inFolder(p, g.nombre));
         setDriveTracks([], 'Admin: toda tu música');
-        state.tracks = r.canciones.map(c => driveTrack(c, (groupOfPath(c.folder) || {}).id));
+        state.tracks = separarLigeras(r.canciones.map(c => ({ ...c }))).map(c => driveTrack(c, (groupOfPath(c.folder) || {}).id));
         state.tracks.forEach(t => { const top = t.folder.split('/')[0]; if (top) state.expandedFolders.add(top); });
         renderAll();
         markCachedTracks();
@@ -2387,22 +2431,25 @@
         }
         return lamePromise;
       }
-      async function toLightMp3(bytes) {
+      async function toLightMp3(bytes, opts = {}) {
+        const kbps = opts.kbps || LIGHT_KBPS;
+        const mono = !!opts.mono;
+        const targetSr = opts.sr || 44100;
         await loadLame();
         const AC = window.AudioContext || window.webkitAudioContext;
         const ctx = new AC();
         let decoded;
         try { decoded = await ctx.decodeAudioData(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); }
         finally { try { ctx.close(); } catch (e) {} }
-        const channels = Math.min(2, decoded.numberOfChannels);
-        const sr = 44100;
+        const channels = mono ? 1 : Math.min(2, decoded.numberOfChannels);
+        const sr = targetSr;
         const off = new OfflineAudioContext(channels, Math.max(1, Math.ceil(decoded.duration * sr)), sr);
         const src = off.createBufferSource();
         src.buffer = decoded;
         src.connect(off.destination);
         src.start();
         const rendered = await off.startRendering();
-        const enc = new lamejs.Mp3Encoder(channels, sr, LIGHT_KBPS);
+        const enc = new lamejs.Mp3Encoder(channels, sr, kbps);
         const L = rendered.getChannelData(0);
         const R = channels > 1 ? rendered.getChannelData(1) : null;
         const toI16 = (f, a, b) => {
@@ -2425,38 +2472,41 @@
         out.forEach(a => { res.set(a, p); p += a.length; });
         return res;
       }
-      const mb = n => (n / (1024 * 1024)).toFixed(1) + ' MB';
+      const mb = n => (n < 1024 * 1024 ? Math.round(n / 1024) + ' KB' : (n / (1024 * 1024)).toFixed(1) + ' MB');
+      const DESCARGA = { kbps: 32, mono: true, sr: 22050 };
+      const LIGHT_FOR_BYTES = 400 * 1024;      // se hace copia liviana de toda canción de más de 400 KB
+      async function subirLigera(carpeta, titulo, original) {
+        const ligera = await toLightMp3(original, DESCARGA);
+        if (ligera.length >= original.length * 0.8) return null;   // ya era liviana
+        await api('admin_subir', { admin: admin.token, carpeta, nombre: `${titulo}${LIGERA}.mp3`, mime: 'audio/mpeg', data: toB64(ligera) });
+        return ligera.length;
+      }
 
-      // Canciones que ya están en tu Drive: se convierten y se reemplazan (mismo nombre)
-      const EXT_DE_MIME = { 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/flac': 'flac', 'audio/ogg': 'ogg', 'audio/webm': 'webm' };
-      document.getElementById('adminLightenBtn').addEventListener('click', () => runTask('Buscando canciones pesadas...', async () => {
-        const pesadas = admin.canciones.filter(c => c.size > LIGHT_MIN_BYTES);
-        if (!pesadas.length) { log('✔ No hay canciones pesadas: todas pesan menos de 4 MB.'); return; }
-        log(`${pesadas.length} canción(es) para aligerar. No cierres esta pantalla.`);
-        let hechas = 0, ahorro = 0, i = 0;
-        for (const c of pesadas) {
-          setProgress(i++, pesadas.length);
-          if (c.size > 35 * 1024 * 1024) { log(`Muy grande para Google (${mb(c.size)}): ${c.title} — súbela con «Subir música» y se aligera sola.`); continue; }
+      // Canciones que ya están en tu Drive: se crea su copia liviana para descargar (la original NO se toca)
+      document.getElementById('adminLightenBtn').addEventListener('click', () => runTask('Buscando canciones sin copia liviana...', async () => {
+        const hechas = new Set(admin.canciones.filter(c => c.title.endsWith(LIGERA)).map(c => c.folder + '|' + c.title.slice(0, -LIGERA.length)));
+        const faltan = admin.canciones.filter(c => !c.title.endsWith(LIGERA) && c.size > LIGHT_FOR_BYTES && !hechas.has(c.folder + '|' + c.title));
+        if (!faltan.length) { log('✔ Todas tus canciones ya tienen su copia liviana.'); return; }
+        log(`${faltan.length} canción(es) sin copia liviana. No cierres esta pantalla.`);
+        let ok = 0, i = 0;
+        for (const c of faltan) {
+          setProgress(i++, faltan.length);
+          if (c.size > 35 * 1024 * 1024) { log(`Muy grande para Google (${mb(c.size)}): ${c.title}`); continue; }
           try {
-            log(`Convirtiendo: ${c.title} (${mb(c.size)})...`);
+            log(`Preparando: ${c.title} (${mb(c.size)})...`);
             const r = await api('audio', { fileId: c.id, admin: admin.token });
-            const orig = fromB64(r.data);
-            const ligera = await toLightMp3(orig);
-            if (ligera.length > orig.length * 0.85) { log(`   Ya estaba liviana, se deja igual.`); continue; }
-            const ext = EXT_DE_MIME[r.mime] || 'mp3';
             const carpeta = (c.anc && c.anc.length) ? c.folder : '';
-            await api('admin_subir', { admin: admin.token, carpeta, nombre: `${c.title}.${ext}`, mime: 'audio/mpeg', data: toB64(ligera) });
-            ahorro += orig.length - ligera.length;
-            hechas++;
-            log(`   ✔ ${mb(orig.length)} → ${mb(ligera.length)}`);
+            const peso = await subirLigera(carpeta, c.title, fromB64(r.data));
+            if (peso) { ok++; log(`   ✔ descarga de ${mb(c.size)} → ${mb(peso)}`); }
+            else log('   Ya era liviana.');
           } catch (err) {
             log(`   No se pudo: ${err.message || err}`);
           }
         }
-        setProgress(pesadas.length, pesadas.length);
+        setProgress(faltan.length, faltan.length);
         await loadEstado(true);
-        log(`\n✔ ${hechas} canción(es) aligeradas. Ahorro: ${mb(ahorro)}.`);
-        showToast('Canciones aligeradas.', 'success');
+        log(`\n✔ ${ok} copia(s) livianas creadas. Tus originales siguen igual en Drive.`);
+        showToast('Copias livianas listas.', 'success');
       }));
 
       upGoBtn.addEventListener('click', async () => {
@@ -2470,26 +2520,21 @@
           let subidas = 0;
           for (const it of items) {
             const carpeta = [dest, it.sub].filter(Boolean).join('/');
-            let bytes = new Uint8Array(await it.file.arrayBuffer());
-            let nombre = it.file.name;
-            let mime = it.file.type || '';
-            // Se aligera sola antes de subir si es pesada
-            if (bytes.length > LIGHT_MIN_BYTES) {
-              try {
-                log(`Aligerando: ${nombre} (${mb(bytes.length)})...`);
-                const ligera = await toLightMp3(bytes);
-                if (ligera.length < bytes.length * 0.85) {
-                  log(`   ✔ ${mb(bytes.length)} → ${mb(ligera.length)}`);
-                  bytes = ligera;
-                  nombre = nombre.replace(/\.[^.]+$/, '') + '.mp3';
-                  mime = 'audio/mpeg';
-                }
-              } catch (err) { log(`   Se sube sin aligerar (${err.message || err}).`); }
-            }
-            if (bytes.length > MAX_FILE) { log(`Saltada (pesa más de 30 MB): ${nombre}`); setProgress(++i, items.length); continue; }
+            const bytes = new Uint8Array(await it.file.arrayBuffer());
+            const nombre = it.file.name;
+            const mime = it.file.type || '';
+            if (bytes.length > MAX_FILE) { log(`Saltada (pesa más de 30 MB, súbela directo en Google Drive): ${nombre}`); setProgress(++i, items.length); continue; }
+            // La original se sube con toda su calidad
             await api('admin_subir', { admin: admin.token, carpeta, nombre, mime, data: toB64(bytes) });
             subidas++;
             log(`Subida: ${carpeta}/${nombre}`);
+            // y su copia liviana para que en los celulares baje rápido
+            if (bytes.length > LIGHT_FOR_BYTES) {
+              try {
+                const peso = await subirLigera(carpeta, nombre.replace(/\.[^.]+$/, ''), bytes);
+                if (peso) log(`   ✔ descarga liviana: ${mb(peso)}`);
+              } catch (err) { log(`   Sin copia liviana (${err.message || err}).`); }
+            }
             setProgress(++i, items.length);
           }
           admin.pending = [];
